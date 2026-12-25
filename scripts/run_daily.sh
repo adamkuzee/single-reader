@@ -11,6 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 APP="$PWD"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"   # launchd/cron start with a bare PATH
+# Node from nvm (wrangler runs via npx), newest installed version first
+for d in $(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -rV); do PATH="$d:$PATH"; break; done
+export PATH
 
 PY="${PYTHON:-}"
 if [[ -z "$PY" ]]; then
