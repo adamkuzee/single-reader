@@ -11,7 +11,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 APP="$PWD"
-CONF="$APP/wrangler.jsonc"
+# Config: $WRANGLER_CONFIG, else me/wrangler.jsonc (a gitignored copy that keeps your KV id out of the
+# repo; paths in it are relative to me/), else the tracked wrangler.jsonc.
+CONF="${WRANGLER_CONFIG:-}"
+if [[ -z "$CONF" ]]; then
+  if [[ -f "$APP/me/wrangler.jsonc" ]]; then CONF="$APP/me/wrangler.jsonc"; else CONF="$APP/wrangler.jsonc"; fi
+fi
 WR=(npx --yes wrangler@4)
 DRY=0
 [[ "${1:-}" == "--dry-run" ]] && DRY=1

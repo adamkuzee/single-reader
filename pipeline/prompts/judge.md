@@ -9,7 +9,7 @@ SHORTLIST (JSON lines; "signals" are uptake hints: curator links, reactions, aut
 $items
 
 Score each item, using the full range within this batch (the best one or two items get 9-10, a typical item 5-6, the weakest 1-3):
-- fit (1-10): how squarely it serves this reader's core and recent interests, and the section it would sit in.
+- fit (1-10): how squarely it serves this reader's core and recent interests, and the section it would sit in. When the item's section has its own focus (its "prefers" list under Sections, e.g. essays on life or ethics), score fit against that focus, not against the research interests.
 - quality (1-10): substance and craft. For research: credible design, real data or a real argument, clear findings. For writing: original thought, clarity, staying power. Penalise press releases, thin roundups and recycled takes.
 - why: one plain line (at most 14 words) saying why this reader should read it. Concrete. No hype words, no "this piece".
 - avoid: true if it falls under an "avoid" statement.

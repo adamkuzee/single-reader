@@ -28,7 +28,9 @@ On first run `deploy.sh`:
 
 1. falls back to `examples/data.json` if there is no `site/public/data.json`;
 2. creates the KV namespace `DR_KV` and writes its id into `wrangler.jsonc` (the id is not a secret; commit
-   it if you deploy from CI);
+   it if you deploy from CI). To keep the id out of git, copy `wrangler.jsonc` to `me/wrangler.jsonc` first
+   and prefix its `main` and `assets.directory` paths with `../`; `deploy.sh` uses that file when it exists
+   (or any file named in `WRANGLER_CONFIG`);
 3. generates a `DR_TOKEN` secret, stores it on the worker, prints it once and saves it to `me/dr_token`;
 4. deploys. The site is at `https://daily-reads.<your-subdomain>.workers.dev`.
 

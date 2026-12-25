@@ -133,20 +133,31 @@ def pick_today(cands, prof, today: dt.date, history=()) -> list[str]:
         if len(picks) < total:
             picks.append(fresh_pool.pop(0)["id"])
             continue
-        out = min(stale, key=lambda i: by_id[i]["score"])
-        sec = by_id[out]["section"]
-        same = [c for c in fresh_pool if c["section"] == sec]
-        inn = (same or fresh_pool)[0]
+        # Swap inside one section when possible, so the per-section quotas still hold.
+        swap = None
+        for out in sorted(stale, key=lambda i: by_id[i]["score"]):
+            same = [c for c in fresh_pool if c["section"] == by_id[out]["section"]]
+            if same:
+                swap = (out, same[0])
+                break
+        if swap is None:
+            # No section can stay whole: take the slot from the section with the most picks.
+            n_in = {}
+            for i in picks:
+                n_in[by_id[i]["section"]] = n_in.get(by_id[i]["section"], 0) + 1
+            out = min(stale, key=lambda i: (-n_in[by_id[i]["section"]], by_id[i]["score"]))
+            swap = (out, fresh_pool[0])
+        out, inn = swap
         fresh_pool.remove(inn)
         picks[picks.index(out)] = inn["id"]
 
-    # 7. judge's pick
+    # 7. judge's pick: takes the weakest slot in its own section (never another section's quota)
     jp = next((c for c in pool if c.get("special") == "judges_pick"), None)
     if jp and jp["id"] not in picks and picks:
         n_fresh = sum(is_fresh(by_id[i], today) for i in picks)
         def removable(i):
             return not is_fresh(by_id[i], today) or is_fresh(jp, today) or n_fresh > need
-        cand_out = [i for i in picks if removable(i)]
+        cand_out = [i for i in picks if removable(i) and by_id[i]["section"] == jp["section"]]
         if cand_out:
             out = min(cand_out, key=lambda i: by_id[i]["score"])
             if by_id[out]["score"] <= jp["score"] + 1:

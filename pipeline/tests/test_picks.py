@@ -89,6 +89,21 @@ def test_judges_pick_takes_a_slot():
     assert set(pick_today(cands, prof(per_day=2, sections=sec), TODAY)) == {"a", "jp"}
 
 
+def test_swaps_keep_section_quotas():
+    # The judge's pick is a paper; it must not take the Good writing slot (4 papers, 0 writing bug).
+    p = prof(per_day=4, fresh_min=2, sections=[{"id": "papers", "per_day": 3, "freshness": "fresh"},
+                                               {"id": "writing", "per_day": 1, "freshness": "mixed"}])
+    cands = [c("p1", "papers", 9, 1), c("p2", "papers", 8, 2), c("p3", "papers", 8, 3),
+             c("pj", "papers", 7, 2, special="judges_pick"), c("w1", "writing", 6, 900, backlog=True)]
+    got = pick_today(cands, p, TODAY)
+    assert "w1" in got and sum(x.startswith("p") for x in got) == 3
+    # fresh_min swaps a stale paper for a fresh paper, not the writing slot for a paper
+    cands = [c("o1", "papers", 9, 10), c("o2", "papers", 8, 11), c("o3", "papers", 7, 12),
+             c("f1", "papers", 6, 2), c("f2", "papers", 6, 3), c("w1", "writing", 5, 900, backlog=True)]
+    got = pick_today(cands, p, TODAY)
+    assert "w1" in got and {"f1", "f2"} <= set(got)
+
+
 def test_calibrate_range_and_tens():
     got = calibrate({str(i): 9.8 for i in range(20)})
     assert max(got.values()) == 10 and list(got.values()).count(10) == 1 and min(got.values()) >= 1

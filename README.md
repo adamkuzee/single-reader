@@ -59,7 +59,7 @@ fetch → enrich → triage → judge → cards → build → (deploy)
 | `build` | Writes `site/public/data.json` and copies the logos it needs. | none |
 
 **Cost.** Through your Claude subscription (the `claude -p` CLI, the default), a typical day costs about
-**$0.20–0.25** of usage with Sonnet. The hard cap is `budget.usd_per_day` (default **$0.50**). A run that
+**$0.30–0.40** of usage with Sonnet (measured: $0.33 and $0.41 on two real runs over ~45 sources). The hard cap is `budget.usd_per_day` (default **$0.50**). A run that
 would pass it finishes the remaining steps without the model. The Anthropic API runner (`budget.runner:
 api` plus `ANTHROPIC_API_KEY`) costs about the same. Spend is logged in `me/cache/costs.json`.
 
