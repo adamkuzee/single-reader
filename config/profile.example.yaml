@@ -1,0 +1,83 @@
+# Example profile (Contract 1 in SPEC.md). Synthetic: a made-up reader, not anyone's real taste.
+# Onboarding writes the real one to me/profile.yaml (gitignored) as you answer:
+#     python onboarding/serve.py        then open http://127.0.0.1:8765/start/
+# You can also copy this file to me/profile.yaml and edit it by hand, then run
+#     python onboarding/serve.py --plan   to turn it into search tasks for your agent.
+
+version: 1
+persona: researcher              # id from config/personas.yaml: researcher | field_follower | news_follower | deep_reader | builder | policy_watcher | generalist
+personas: [researcher, generalist]   # optional: when two were blended, both ids (persona is the first)
+per_day: 6                       # total picks in Today; equals the sum of the sections' per_day
+
+sections:                        # each becomes a colour-coded column (laptop) or list (phone) in the reader
+  - id: papers
+    label: Papers & research
+    color: blue                  # blue | orange | green | violet | red | teal | amber | pink
+    media: [papers, research_orgs]
+    kinds: [empirical, review, data]   # optional: what you like within the section
+    per_day: 3
+    freshness: fresh             # fresh: recent only | mixed: new must clear the bar, older gems fill quiet days | timeless
+  - id: field
+    label: Field writing
+    color: orange
+    media: [substack, blogs]
+    kinds: [analysis, explainers]
+    per_day: 1
+    freshness: fresh
+  - id: writing
+    label: Good writing
+    color: green
+    media: [substack, blogs]
+    kinds: [essays]
+    per_day: 1
+    freshness: mixed
+  - id: listen
+    label: Listen & watch
+    color: violet
+    media: [podcasts, youtube]   # summaries come from show notes, or the transcript when the feed links one
+    per_day: 1
+    freshness: mixed
+
+media: [papers, research_orgs, substack, blogs, podcasts, youtube]   # papers, research_orgs, substack, blogs, news, youtube, podcasts
+
+interests:
+  core:                          # plain statements; used to search for sources and to rank every day
+    - How cities pay for public transit, and what works
+    - New empirical work on housing supply
+    - Causal inference methods I could use
+  recent: [Congestion pricing results]          # fades over time; refreshed from your feedback
+  occasional:                    # only if exceptional, at most max_per_week
+    - {topic: Biosecurity, bar: exceptional, max_per_week: 1}
+  avoid: [Crypto prices, Celebrity news]        # hard filters, not soft weights
+
+people:                          # names or links; the agent finds their feeds
+  - {name: Works in Progress}
+  - {name: Example Transit Blog, url: "https://transit.example.org/feed"}
+
+imports:
+  substack_handle: null          # e.g. yourname, from substack.com/@yourname (public subscriptions)
+  x_handles: []                  # people whose writing you like; the agent finds their blog/Substack/podcast
+  opml: null                     # path under me/imports/ once you upload one in onboarding
+  # x_archive: me/imports/x_following.json    # account ids from an X archive's following.js
+
+backlogs:                        # fill quiet days and live in their own tab
+  - {id: classics, name: Classic essays, kind: archive_top, from: [], suggested: true}
+  - id: syl_urban
+    name: "Reading list: urban economics"
+    kind: list                   # archive_top | list | zotero | url
+    from: []
+    suggested: true              # proposed by onboarding: the agent finds a real list and verifies it first
+  - {id: my_list, name: My reading list, kind: url, from: ["https://example.org/reading-list"]}
+
+fresh_min: 2                     # at least this many Today picks from the last 7 days, when there are any
+impact: support                  # uptake only breaks ties and resurfaces items; engagement bait is discounted
+budget: {usd_per_day: 0.5, runner: claude-cli}   # claude-cli (your Claude subscription) | api (ANTHROPIC_API_KEY)
+
+tuning:                          # optional "Tune it" answers (best-worst sets); filled by onboarding
+  pairs: []                      # [winner_id, loser_id] implied by the sets
+  # method: best_worst
+  # sets: [{shown: [id, id, id, id], best: id, worst: id, none: false, why: "…", repeat_of: null}]
+  # scores: [{id, title, source, section, type, u, se, n}]    # utility and standard error per item
+  # consistency: {repeats: 2, agree: 1.5, rate: 0.75}         # how often repeated sets got the same answer
+
+steer_log: []                    # [{date, said, change, status}], appended when you steer the reader

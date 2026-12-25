@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily reads: preview</title>
+<meta name="claude:search" content="Preview of the daily reading dashboard shown at laptop and phone size side by side. The laptop view has one colour-coded column per section; the phone view is a colour-coded list under a small dashboard. On a phone the page shows only the app.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9e9e6,#0d0d0d);--ink:light-dark(#151515,#ededed);--mute:light-dark(#5f5f5f,#a0a0a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif;overflow-x:clip}
+.stage{display:flex;gap:28px;align-items:flex-start;justify-content:center;padding:24px max(16px,3vw)}
+.dev{flex:none}
+.dev p{margin:0 0 8px;color:var(--mute);font-size:14px}
+.frame{background:#111;border-radius:14px;padding:10px;box-shadow:0 20px 50px rgba(0,0,0,.18)}
+.phone .frame{border-radius:44px;padding:12px}
+.clip{overflow:hidden;border-radius:6px;background:#fff}
+.phone .clip{border-radius:33px}
+iframe{border:0;display:block;transform-origin:0 0}
+.solo{display:none}
+@media(max-width:760px){.stage{display:none}.solo{display:block;position:fixed;inset:0;width:100%;height:100%}}
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="dev lap"><p>Laptop: one column per section. Hover a card to peek, click to dock it in the reader.</p><div class="frame"><div class="clip" id="lc"><iframe id="lf" src="index.html" title="Laptop view" width="1280" height="800"></iframe></div></div></div>
+  <div class="dev phone"><p>Phone: tap a row to open, hold to peek.</p><div class="frame"><div class="clip" id="pc"><iframe id="pf" src="index.html" title="Phone view" width="390" height="844"></iframe></div></div></div>
+</div>
+<iframe class="solo" src="index.html" title="Daily reads"></iframe>
+<script>
+{
+const fit = () => {
+  if (innerWidth <= 760) return;
+  const W = innerWidth - 2 * Math.max(16, innerWidth * .03) - 28 - 24 - 48, H = innerHeight - 90;
+  const ph = Math.min(1, H / 864);
+  const lw = Math.max(.3, Math.min((W - 390 * ph) / 1280, H / 820, 1));
+  const set = (c, f, w, h, k) => { f.style.transform = `scale(${k})`; c.style.width = w * k + 'px'; c.style.height = h * k + 'px'; };
+  set(document.getElementById('lc'), document.getElementById('lf'), 1280, 800, lw);
+  set(document.getElementById('pc'), document.getElementById('pf'), 390, 844, ph);
+};
+const ro = new ResizeObserver(fit); ro.observe(document.body); fit();
+}
+</script>
+</body>
+</html>

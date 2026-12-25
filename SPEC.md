@@ -1,0 +1,112 @@
+# daily-reads: design spec (the contracts between the pipeline, the reader and onboarding)
+
+A personal daily-reading site: each day it shows a few things worth reading (papers, research posts, Substacks/blogs, optionally news, YouTube, podcasts), picked by Claude against the owner's taste profile, plus a backlog of classics and reading lists. The goal: **someone points their coding agent (e.g. Claude Code) at this repo, spends about 5 minutes in an onboarding app, and sees their first results right away**, then gets a fresh page every day.
+
+The reader UI (`site/public/index.html`) is the reference for look and behaviour: one colour-coded column per section on wide screens, a colour-coded list with a small dashboard on phones, hover/hold to peek, and a docked reader pane. Change it in place; there is no build step.
+
+## Hard rules
+
+- **No personal data in the repo.** Everything specific to one person lives in `me/`, which is gitignored: their profile, sources, fetched items, feedback, generated data and logos cache. The repo ships only `config/*.example.*` and a small **synthetic or public sample** in `examples/` so the site renders out of the box.
+- **Cost:** default under **$0.50/day**. Run the model through the user's own Claude subscription via the `claude -p` CLI by default, with the Anthropic API as an option (`ANTHROPIC_API_KEY`). Enforce a hard per-run budget cap (`budget.usd_per_day`). Use a cheap model for triage over all candidates and a stronger model only for the shortlist and card text. Read full text only for items that will be shown.
+- **Plain, not "Clauded":** short scan headlines, plain summaries, a one-line "why it's here". No chatty prose in the UI.
+- **Python 3.11+** for the pipeline: stdlib plus `feedparser`, `pyyaml`, `requests`, `trafilatura`, `scikit-learn`. The site is plain HTML/JS with no build step. Deploy to Cloudflare Workers (static assets) via `wrangler`, and also make it self-hostable as plain static files.
+
+## Layout
+
+```
+app/
+  README.md            human guide (setup, self-hosting, costs, FAQ)
+  AGENTS.md            instructions an agent follows end to end ("set this up for me")
+  SPEC.md              this file
+  config/              profile.example.yaml, sources.example.yaml, personas.yaml
+  examples/            sample data.json + sample profile (synthetic/public) so the site renders immediately
+  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, cache/
+  pipeline/            python package: fetch, enrich, triage, judge, cards, build, discover, import_follows
+  site/
+    public/            static site: index.html (reader), start/ (onboarding), logos/, data.json (generated; examples copy by default)
+    worker/            optional Cloudflare Worker for /api (feedback + profile sync); static-only works without it
+  onboarding/serve.py  local onboarding server (writes me/profile.yaml as the user answers)
+  wrangler.jsonc
+  scripts/             run_daily.sh, deploy.sh, schedule (launchd/cron/GitHub Action examples)
+```
+
+## Contract 1: `me/profile.yaml` (written by onboarding, read by pipeline)
+
+```yaml
+version: 1
+persona: researcher            # id from config/personas.yaml
+per_day: 5                     # total picks shown in Today
+sections:                      # user's categories; each becomes a column/colour in the reader
+  - id: papers
+    label: Papers & research
+    color: blue                # blue|orange|green|violet|red|teal|amber|pink
+    media: [papers, research_orgs]
+    kinds: [empirical, theory, review, data]   # optional preferences within the section
+    per_day: 3
+    freshness: fresh           # fresh | mixed | timeless (mixed: new must clear an absolute bar, small present bias; backlog fills weak days)
+  - {id: field, label: Field writing, color: orange, media: [substack, blogs], per_day: 1, freshness: fresh}
+  - {id: writing, label: Good writing, color: green, media: [substack, blogs], per_day: 1, freshness: mixed}
+media: [papers, research_orgs, substack, blogs, news, youtube, podcasts]   # which media are on at all
+interests:
+  core: ["…"]                  # plain statements
+  recent: ["…"]                # decays; refreshed from feedback
+  occasional: [{topic: "biosecurity", bar: exceptional, max_per_week: 1}]
+  avoid: ["…"]                 # hard filters, not soft weights
+people: [{name: "…", url: "…", note: "…"}]
+imports: {substack_handle: "…", x_handles: ["…"], opml: null}
+backlogs: [{id: classics, name: "Classic essays", kind: archive_top|list|zotero|url, from: ["…"]}]
+fresh_min: 2                   # at least this many Today picks from the last 7 days when available
+impact: support                # uptake is a tie-breaker and resurfacing signal only; discount engagement bait
+budget: {usd_per_day: 0.5, runner: claude-cli}   # claude-cli | api
+tuning: {pairs: []}            # optional preference-capture answers (see onboarding)
+steer_log: [{date, said, change, status}]
+```
+
+## Contract 2: `me/sources.yaml` (written by onboarding plus discovery, read by fetch)
+
+Groups of `{name, url, type, section, note}`. Types: `rss | atom | rss1 | arxiv_api | substack | youtube | podcast | nber | repec_nep`. YouTube channels use `https://www.youtube.com/feeds/videos.xml?channel_id=…`. Podcasts use their RSS; take summaries from show notes, and from transcripts when the feed links one.
+
+## Contract 3: `site/public/data.json` (written by pipeline `build`, read by the reader)
+
+```json
+{
+  "generated_at": "2026-12-25T07:00:00Z", "date": "2026-12-25",
+  "sample": false,
+  "sections": [{"id": "papers", "label": "Papers & research", "short": "Papers", "color": "blue", "per_day": 3, "freshness": "fresh"}],
+  "topics": {"labor": {"label": "Jobs & workers", "glyph": "labor"}},
+  "items": [{
+    "id": "sha1[:12]", "section": "papers", "headline": "Checkable tasks are where AI replaces work",
+    "title": "original title", "url": "…", "source": "RePEc NEP-AIN",
+    "mark": {"kind": "logo|badge", "logo": "logos/metr.png", "text": "econ.GN", "sub": "arXiv", "color": "#b31b1b", "name": "General Economics"},
+    "authors": "…", "affiliation": "Uppsala", "kind": "Empirical paper", "type": "paper|report|post|essay|roundup|talk|video|podcast|news",
+    "topic": "labor", "date": "2026-12-21", "minutes": 25,
+    "summary": "…", "summary_basis": "full text|abstract|feed",
+    "why": "one plain line", "signals": "…", "score": 9,
+    "today": true, "fresh": true, "backlog": false, "special": null
+  }],
+  "backlog": {"lists": [{"id": "…", "name": "…", "source": "Zotero", "items": [{"title": "…", "authors": "…", "year": "…", "url": "…"}], "done": 0}],
+              "classics": [{"…item fields…": "", "writer": "…"}]},
+  "stats": {"scanned": 1230, "new_week": 38},
+  "steer_log": [{"date": "2026-12-20", "said": "more on compute", "change": "More: compute supply chains · a bit · for 6 weeks, then ask", "status": "applied"}],
+  "profile": {"persona": "researcher", "per_day": 5, "fresh_min": 2,
+              "interests": {"core": ["…"], "recent": ["…"], "occasional": [{"topic": "…", "bar": "exceptional", "max_per_week": 1}], "avoid": ["…"]},
+              "steer_log": ["…same as top-level steer_log…"]}
+}
+```
+
+Optional fields the reader uses when present: `sample` (true shows the "this is sample data" banner; the shipped `site/public/data.json` is a copy of `examples/data.json` with `"sample": true`, and `pipeline build` writes `false` unless `--sample`), `sections[].short` (tab label on narrow screens; build derives it from the label when the profile has none), `mark.name` (tooltip and key: the arXiv/NEP category name, NBER programmes, or the source name for logos), `steer_log` (the Tune page's change history), and `profile` (the Tune page's "Tuned to" summary). Items may also carry `thumb` (video thumbnail), and classics carry `writer`, `rank` and `reactions`.
+
+`special` is one of `judges_pick | catching_up | tangential | null`. The `score` (1–10) comes from the judge, calibrated relative to the day's batch. Today's picks honour `per_day`, per-section quotas and `fresh_min`.
+
+## Contract 4: feedback events (written by the reader, read by the pipeline)
+
+`{ts, item_id, action: open|read|save|skip|more|peek|steer, eid, note?, said?, change?}`, one JSON object per line.
+- `eid` is a random id the reader gives each event; the Worker and `pipeline sync`/`feedback` deduplicate on it (events without one fall back to `(ts, item_id, action)`).
+- `note` is free text. `note: "undo"` on a toggle action reverses an earlier one.
+- `steer` events have `item_id: null`, `said` (what the person typed), `change` (the proposed change the reader showed), and `note` (= `change`). `pipeline feedback` appends them to the profile's `steer_log` as `{date, said, change, status: "pending"}` for the agent to apply.
+- **Static mode:** the events stay in localStorage, and the reader has a "Sync" link that copies them as JSONL for the agent to paste into `me/feedback.jsonl` (or `python -m pipeline feedback --paste FILE`).
+- **Worker mode:** the reader POSTs `{events:[…]}` to `/api/events` with `Authorization: Bearer <DR_TOKEN>` (token stored in localStorage). `GET /api/events?since=<ISO or epoch ms>` returns `{events, count, until}`, or JSONL with `?format=jsonl` (then `until` is in the `X-Until` header). The Worker adds `received_at`. `pipeline sync` stores `until` in `me/cache/sync.json` and sends it back as `since` on the next pull.
+
+## Daily run
+
+Run `python -m pipeline run`, which does fetch → enrich → triage → judge → cards → build (writes `site/public/data.json`), then `scripts/deploy.sh` (`wrangler deploy`). The run is scheduled by launchd/cron on the user's machine when it uses `claude-cli`, or by a GitHub Action when it uses the API.

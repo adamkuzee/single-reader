@@ -1,0 +1,26 @@
+// Cloudflare Workers config for daily-reads.
+// The site is plain static files in site/public; the worker only answers /api/*.
+// First deploy: scripts/deploy.sh (creates the KV namespace and the DR_TOKEN secret if missing).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "daily-reads",
+  "main": "site/worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site/public",
+    "binding": "ASSETS",
+    // Only /api/* runs the worker; every other path is served straight from site/public.
+    "run_worker_first": ["/api/*"],
+    "not_found_handling": "none"
+  },
+  "kv_namespaces": [
+    // scripts/deploy.sh replaces the placeholder id with a real namespace on first deploy.
+    // Or by hand: npx wrangler kv namespace create DR_KV
+    { "binding": "DR_KV", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+  ],
+  // Optional: keep events in D1 instead of KV. Create with `npx wrangler d1 create daily-reads`, then uncomment.
+  // "d1_databases": [
+  //   { "binding": "DB", "database_name": "daily-reads", "database_id": "REPLACE_WITH_D1_ID" }
+  // ],
+  "observability": { "enabled": true }
+}

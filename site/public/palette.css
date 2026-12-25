@@ -1,0 +1,18 @@
+/* Section colours, shared by the reader (index.html) and onboarding (start/).
+   Profiles name a colour (blue|orange|green|violet|red|teal|amber|pink, plus indigo|cyan|lime|brown|slate
+   for extra sections). c = strong, t = tint, s = soft. Each pair is light, dark. Edit colours here only. */
+:root{
+  --blue-c:light-dark(#1f5bd0,#8fb3ff);   --blue-t:light-dark(#dfe8ff,#18264a);   --blue-s:light-dark(#f1f5ff,#121b31);
+  --orange-c:light-dark(#c4470f,#ff9f72); --orange-t:light-dark(#ffe3d5,#3b1b0c); --orange-s:light-dark(#fff4ee,#241209);
+  --green-c:light-dark(#2a7a31,#8fd694);  --green-t:light-dark(#dcf1d8,#15301a);  --green-s:light-dark(#f2faf0,#0e1f11);
+  --violet-c:light-dark(#6842cc,#bba6ff); --violet-t:light-dark(#e8e0ff,#251c45); --violet-s:light-dark(#f6f3ff,#17122b);
+  --red-c:light-dark(#c0262d,#ff8f8f);    --red-t:light-dark(#ffe0e0,#3d1416);    --red-s:light-dark(#fff3f3,#250c0d);
+  --teal-c:light-dark(#0b7a75,#6fd8cf);   --teal-t:light-dark(#d3f2ef,#0f2f2d);   --teal-s:light-dark(#effaf9,#0a1e1d);
+  --amber-c:light-dark(#965800,#ffc560);  --amber-t:light-dark(#ffecc9,#3a2a0a);  --amber-s:light-dark(#fff8ec,#241a07);
+  --pink-c:light-dark(#c2276f,#ff94c6);   --pink-t:light-dark(#ffe0ef,#3b1428);   --pink-s:light-dark(#fff2f8,#250c19);
+  --indigo-c:light-dark(#3f3fbf,#a5a8ff); --indigo-t:light-dark(#e2e2ff,#1d1d48); --indigo-s:light-dark(#f3f3ff,#13132d);
+  --cyan-c:light-dark(#0e6f9c,#7fd0f5);   --cyan-t:light-dark(#d6eef9,#0f2a38);   --cyan-s:light-dark(#eff8fd,#0a1b24);
+  --lime-c:light-dark(#4d7c0f,#b5e36a);   --lime-t:light-dark(#e8f5d0,#24310f);   --lime-s:light-dark(#f6fbec,#161f09);
+  --brown-c:light-dark(#8a5a2b,#e0b48a);  --brown-t:light-dark(#f3e6d8,#33261a);  --brown-s:light-dark(#faf4ee,#1f1710);
+  --slate-c:light-dark(#4a5568,#b4c0d3);  --slate-t:light-dark(#e3e8ef,#1f2630);  --slate-s:light-dark(#f3f5f8,#151a21);
+}

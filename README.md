@@ -1,0 +1,188 @@
+# daily-reads
+
+A small reading page that gives you a few things worth your time every day: papers, research-org reports,
+Substacks and blogs, and optionally news, YouTube and podcasts. Claude picks them against a taste profile
+you set up in about five minutes. Your backlog sits next to them: classic essays from writers you follow,
+plus reading lists you choose.
+
+![The reader on a laptop: a dashboard of colour-coded sections above one column per section](docs/img/reader.png)
+
+<img src="docs/img/reader-phone.png" alt="The reader on a phone: a colour-coded list under a small dashboard" width="260">
+
+- **Plain cards.** A short headline, a two-line summary and one line on why it's here. There's a 1–10
+  score for how strong the pick is, and paper badges show the field (arXiv `econ.GN`, NBER `LS·EFG`,
+  RePEc `NEP-AIN`) instead of a generic logo.
+- **Colour-coded sections.** On a laptop each section is its own column; on a phone you get one list.
+  Hover or hold a card to peek at it, and click to open it in a reader pane (a bottom sheet on phones).
+- **Fresh and old together.** At least `fresh_min` of each day's picks come from the last 7 days. "Mixed"
+  sections let older gems fill quiet days.
+- **It learns.** Open, save, skip and "more like this" all count. You can also type "more on compute
+  supply chains" into the Tune box.
+
+## Quickstart: point your agent at this repo
+
+1. **Clone** the repo and open it in Claude Code (or any coding agent):
+   ```bash
+   git clone https://github.com/<you>/daily-reads && cd daily-reads && claude
+   ```
+2. **Say:** "Set this up for me." The agent follows [`AGENTS.md`](AGENTS.md). It installs everything,
+   starts the onboarding page and gives you a link (`http://127.0.0.1:8765/start/`).
+3. **Answer six short questions** (about 5 minutes). While you answer, the agent searches for feeds,
+   checks them and adds them. Your first page is usually ready a few minutes after you finish. The
+   onboarding page then shows **See your first page**.
+
+After that the agent can put the page online (Cloudflare, free) and schedule a fresh page every morning.
+
+Without an agent, you can run the same steps by hand:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python onboarding/serve.py                 # answer at http://127.0.0.1:8765/start/
+.venv/bin/python -m pipeline discover --suggest --add   # starter feeds that fit your answers
+.venv/bin/python -m pipeline run                     # writes site/public/data.json
+# open http://127.0.0.1:8765/ (served by onboarding/serve.py), or: cd site/public && python3 -m http.server
+```
+
+## How it works
+
+```
+fetch → enrich → triage → judge → cards → build → (deploy)
+```
+
+| stage | what it does | model |
+|---|---|---|
+| `fetch` | Reads your feeds (RSS/Atom, Substack, arXiv API, NBER, RePEc NEP, YouTube, podcasts) for the last 14 days, plus backlog archives. | none |
+| `enrich` | Adds outside signals: OpenAlex citations, Substack reactions, links from curator feeds, the arXiv category, NBER programmes, logos. | none |
+| `triage` | A TF-IDF prefilter, then a cheap model scores how well every candidate fits your profile. | Haiku |
+| `judge` | A stronger model scores the shortlist (1–10, relative to the day's batch) and picks Today, keeping per-section quotas and `fresh_min`. | Sonnet |
+| `cards` | Reads the full text for shown items only and writes headline, summary and "why". | Sonnet |
+| `build` | Writes `site/public/data.json` and copies the logos it needs. | none |
+
+**Cost.** Through your Claude subscription (the `claude -p` CLI, the default), a typical day costs about
+**$0.20–0.25** of usage with Sonnet. The hard cap is `budget.usd_per_day` (default **$0.50**). A run that
+would pass it finishes the remaining steps without the model. The Anthropic API runner (`budget.runner:
+api` plus `ANTHROPIC_API_KEY`) costs about the same. Spend is logged in `me/cache/costs.json`.
+
+**No model at all.** `python -m pipeline run --no-llm` (or no `claude` CLI and no API key) still works.
+It ranks with TF-IDF and the outside signals, and it uses feed summaries. The page is rougher but useful.
+
+Each daily run (`scripts/run_daily.sh`) does `sync` (pulls feedback from the site), then `run`, then
+`deploy`.
+
+## Onboarding and "Tune it"
+
+The onboarding app (`site/public/start/`, served locally by `onboarding/serve.py`) asks:
+
+1. **Reader type.** Researcher, field follower, news follower, deep reader, builder, policy watcher or
+   curious generalist. You can blend two. This sets the defaults.
+2. **Interests.** Core, occasional (only when exceptional, at most N a week) and things to avoid (a hard
+   filter).
+3. **Media.** Papers, research-org posts, Substacks, blogs, news, YouTube, podcasts.
+4. **People and sources you like.** Names, URLs or feeds. You can also import your Substack
+   subscriptions (public profile), X follows (handles or your archive's `following.js`) or an OPML file.
+5. **Your page.** Sections, their colours, how many per day, and how new things should be.
+6. **Backlog.** Classic essays from your writers, well-known reading lists and a Zotero collection.
+
+After every step it writes `me/profile.yaml` and queues search tasks for your agent
+(`me/agent_tasks.jsonl`). It shows the agent's progress live.
+
+**Tune it** is an optional preference check of about two minutes. It shows you four real items at a
+time; you mark the best one and the worst one (best–worst scaling). Ten rounds rank items more reliably
+than star ratings. The answers go into `profile.tuning`, and triage uses them as examples. In the reader,
+the **Tune** page (sliders icon) takes plain-language steering ("less crypto", "more from Construction
+Physics"). It shows the change it will make and keeps a history you can undo.
+
+## Media and sources
+
+| medium | source types | notes |
+|---|---|---|
+| Papers | `arxiv_api`, `nber`, `repec_nep`, RSS | arXiv via the API by category (and an optional query); NBER programmes read from paper pages |
+| Research orgs, blogs, news | `rss`, `atom` | full text via trafilatura for shown items |
+| Substack | `substack` | reactions as a signal; archive top posts feed the Classics backlog |
+| YouTube | `youtube` | `https://www.youtube.com/feeds/videos.xml?channel_id=…`; thumbnails and durations |
+| Podcasts | `podcast` | show notes as the summary, or the transcript when the feed links one |
+
+Add a source by hand. `discover` finds the feed and checks it:
+
+```bash
+.venv/bin/python -m pipeline discover --urls https://simonwillison.net https://www.youtube.com/@3blue1brown \
+    arxiv:cs.CY nep:lab https://podcasts.apple.com/us/podcast/…/id123 --section writing --add
+```
+
+Or edit `me/sources.yaml` directly. It uses groups of `{name, url, type, section, note}`;
+`config/sources.example.yaml` shows every type. The `curators` group isn't shown; its outbound links count
+as a signal. Imports: `python -m pipeline import_follows --substack <handle> | --opml FILE | --x a b c |
+--x-archive following.js`.
+
+## Privacy
+
+- Everything about you lives in **`me/`**: profile, sources, fetched items, feedback, caches, tokens and
+  logs. It is gitignored. Back it up (see [self-hosting](docs/self-hosting.md#backing-up-me)).
+- `site/public/data.json` in the repo is a public sample (`"sample": true`). After your first run it holds
+  your picks and interests. `AGENTS.md` runs `git update-index --skip-worktree site/public/data.json`, so
+  it doesn't get committed by accident.
+- Requests to feeds and APIs use a generic user agent. Nothing about you is sent except to the model runner
+  you chose.
+- **The deployed site is public** unless you protect it. Anyone with the URL can see your picks and your
+  "Tuned to" interests. The feedback API needs your `DR_TOKEN`; the pages don't.
+
+**Protect it with Cloudflare Access (free for up to 50 users):**
+
+1. Cloudflare dashboard → **Workers & Pages** → `daily-reads` → **Settings** → **Domains & Routes**. Next to
+   `workers.dev`, choose **Enable Cloudflare Access** (or, on a custom domain, **Zero Trust → Access →
+   Applications → Add → Self-hosted** for your hostname).
+2. Add a policy: **Allow**, **Emails** = your address. You sign in with a one-time code sent by email.
+3. Add a second Access application for the path **`/api/*`** with a **Bypass** policy (Everyone). The API
+   already checks your token, and this lets `pipeline sync` reach it from your machine or CI.
+
+## Self-hosting
+
+Cloudflare is the default, but the site is plain static files. Any static host works, and the feedback
+worker is optional. See **[docs/self-hosting.md](docs/self-hosting.md)** for Cloudflare in detail, GitHub
+Pages, Netlify, your own server and a local-only setup. It also covers running the pipeline on your
+machine or in a GitHub Action, updating, and backing up `me/`.
+
+## Troubleshooting
+
+| symptom | fix |
+|---|---|
+| Page says "This is sample data" | No real run yet: `python -m pipeline run`. On a host, redeploy after the run. |
+| "No reads yet" / can't load `data.json` | Serve the folder (`cd site/public && python3 -m http.server`); browsers block `file://` fetches. |
+| `claude CLI not found … Falling back to --no-llm` | Install Claude Code, or set `budget.runner: api` and `ANTHROPIC_API_KEY` (and `pip install anthropic`). |
+| Run stops using the model halfway | It hit `budget.usd_per_day`. Raise it, or lower `--top` / `--shortlist`. |
+| A feed fails with 403 or parses empty | The site blocks bots or has no feed. Give `discover` the explicit feed URL, or skip it. |
+| Onboarding shows "Waiting for your agent" | Your agent isn't running the task loop. Ask it to follow AGENTS.md step 3. |
+| Reader's Sync says "Needs your token" | Paste the token from `me/dr_token` (Tune → Sync feedback). |
+| `pipeline sync` gets 401 or 403 | Wrong token, or Cloudflare Access is blocking `/api/*` (add the Bypass rule above). |
+| Nothing from the last week shows up | Raise `fresh_min`, or check `me/logs/` for feeds that stopped updating. |
+| launchd job doesn't run | `launchctl list \| grep daily-reads`; check `/tmp/daily-reads.err`; use absolute paths in the plist. |
+
+## Limitations
+
+- **X:** follows import only from handles you list or your archive's `following.js`. Resolving archive
+  account ids to names needs an X API bearer token (`X_BEARER_TOKEN`). X posts themselves are never fetched.
+- **Substack** subscriptions import only if your profile lists them publicly.
+- Paywalled pieces are summarised from the feed or abstract (`summary_basis` says which).
+- The `claude-cli` runner needs a machine that is on at the scheduled time. Use the GitHub Action with an
+  API key if yours isn't.
+- One person per deployment. There are no accounts.
+
+## Repo layout
+
+```
+AGENTS.md            what your coding agent follows ("set this up for me")
+SPEC.md              data contracts between pipeline, reader and onboarding
+config/              personas.yaml, profile.example.yaml, sources.example.yaml
+examples/data.json   public sample page
+pipeline/            python -m pipeline (fetch, enrich, triage, judge, cards, build, discover, import_follows, sync, feedback)
+onboarding/serve.py  local onboarding server (writes me/)
+site/public/         the reader (index.html), onboarding (start/), palette.css, logos/, data.json
+site/worker/         optional Cloudflare Worker for /api (feedback events, profile sync)
+scripts/             run_daily.sh, deploy.sh, launchd/cron/GitHub Action examples
+docs/                self-hosting guide, screenshots
+me/                  (gitignored) everything personal
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

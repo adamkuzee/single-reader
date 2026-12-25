@@ -1,0 +1,53 @@
+# GitHub Actions: daily run with the Anthropic API (the claude CLI subscription runner needs your machine).
+# Copy to .github/workflows/daily.yml. Paths assume this repo's root (if you keep it in a subfolder, add
+# `defaults: {run: {working-directory: <folder>}}` and prefix the cache path).
+#
+# Deploying from CI: run scripts/deploy.sh once on your machine first, so wrangler.jsonc holds your KV
+# namespace id (not a secret), and commit that change. Otherwise each run would create a new namespace.
+#
+# Your personal files stay out of git, so the workflow rebuilds me/ from repository secrets:
+#   PROFILE_YAML   contents of me/profile.yaml   (the workflow sets DAILY_READS_RUNNER=api)
+#   SOURCES_YAML   contents of me/sources.yaml
+#   ANTHROPIC_API_KEY
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   (for scripts/deploy.sh)
+#   DR_TOKEN, DAILY_READS_URL                      (optional: pull feedback from the Worker)
+# Caches (seen items, cards, logos) persist between runs with actions/cache, so each day stays cheap.
+name: daily-reads
+on:
+  schedule: [{cron: "30 6 * * *"}]
+  workflow_dispatch: {}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "20"}
+      - uses: actions/cache@v4
+        with:
+          path: me
+          key: me-${{ github.run_id }}
+          restore-keys: me-
+      - name: Install
+        run: pip install -r requirements.txt anthropic
+      - name: Write personal config from secrets
+        env:
+          PROFILE_YAML: ${{ secrets.PROFILE_YAML }}
+          SOURCES_YAML: ${{ secrets.SOURCES_YAML }}
+        run: |
+          mkdir -p me
+          printf '%s\n' "$PROFILE_YAML" > me/profile.yaml
+          printf '%s\n' "$SOURCES_YAML" > me/sources.yaml
+      - name: Run and deploy
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DR_TOKEN: ${{ secrets.DR_TOKEN }}
+          DAILY_READS_URL: ${{ secrets.DAILY_READS_URL }}
+          PYTHON: python
+          DAILY_READS_RUNNER: api
+        run: bash scripts/run_daily.sh

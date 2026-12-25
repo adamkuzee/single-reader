@@ -1,0 +1,216 @@
+// daily-reads worker: serves site/public as static assets and adds a small /api.
+//
+//   GET  /api/health                 no auth. {ok, service:"daily-reads", storage, auth}
+//   POST /api/events                 auth. Body: {events:[...]}, a JSON array, or JSONL. Contract 4 events.
+//   GET  /api/events?since=<ts>      auth. Events stored after <ts> (ISO time or epoch ms).
+//                                    JSON {events, count, until} by default; JSONL with ?format=jsonl
+//                                    or Accept: application/x-ndjson. Pass `until` back as the next `since`.
+//   GET  /api/profile                auth. The stored profile (YAML or JSON, as it was PUT).
+//   PUT  /api/profile                auth. Store the profile (onboarding sync), max 256 KB.
+//
+// Auth: "Authorization: Bearer <DR_TOKEN>" (or "X-DR-Token: <DR_TOKEN>"). Set it with
+// `wrangler secret put DR_TOKEN`. With no DR_TOKEN set, every route except /api/health is refused.
+//
+// Storage: KV binding DR_KV (required for /api). If a D1 binding DB is present, events go to D1
+// instead (table created on first use); the profile always lives in KV.
+// Everything that isn't /api/* is answered by the static assets and never reaches this code.
+
+const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer']);
+const MAX_BODY = 256 * 1024;
+const MAX_EVENTS = 1000;
+const VERSION = 1;
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) {
+      return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    }
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors() });
+    try {
+      const res = await route(request, env, url);
+      const h = new Headers(res.headers);
+      for (const [k, v] of Object.entries(cors())) h.set(k, v);
+      h.set('cache-control', 'no-store');
+      return new Response(res.body, { status: res.status, headers: h });
+    } catch (err) {
+      console.error(JSON.stringify({ msg: 'api error', path: url.pathname, error: String(err && err.stack || err) }));
+      return json({ error: 'internal error' }, 500);
+    }
+  },
+};
+
+async function route(request, env, url) {
+  const path = url.pathname.replace(/\/+$/, '');
+  const m = request.method;
+
+  if (path === '/api/health') {
+    if (m !== 'GET' && m !== 'HEAD') return methodNotAllowed('GET');
+    return json({ ok: true, service: 'daily-reads', version: VERSION, storage: { kv: !!env.DR_KV, d1: !!env.DB }, auth: !!env.DR_TOKEN });
+  }
+
+  if (path !== '/api/events' && path !== '/api/profile') return json({ error: 'not found' }, 404);
+  if (!env.DR_TOKEN) return json({ error: 'DR_TOKEN is not set on this worker. Run: wrangler secret put DR_TOKEN' }, 503);
+  if (!(await authorized(request, env.DR_TOKEN))) return json({ error: 'unauthorized' }, 401);
+  if (!env.DR_KV && !(path === '/api/events' && env.DB)) return json({ error: 'no storage bound: add the DR_KV namespace in wrangler.jsonc' }, 503);
+
+  if (path === '/api/events') {
+    if (m === 'POST') return postEvents(request, env);
+    if (m === 'GET') return getEvents(request, env, url);
+    return methodNotAllowed('GET, POST');
+  }
+  if (m === 'GET') {
+    const { value, metadata } = await env.DR_KV.getWithMetadata('profile', 'text');
+    if (value === null) return json({ error: 'no profile stored yet' }, 404);
+    return new Response(value, { headers: { 'content-type': (metadata && metadata.type) || 'text/yaml; charset=utf-8', 'x-updated-at': (metadata && metadata.updated_at) || '' } });
+  }
+  if (m === 'PUT') {
+    const body = await readBody(request);
+    if (body === null) return json({ error: `body over ${MAX_BODY} bytes` }, 413);
+    if (!body.trim()) return json({ error: 'empty body' }, 400);
+    const ct = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    let type = ct === 'application/json' ? 'application/json' : 'text/yaml; charset=utf-8';
+    if (type === 'application/json') { try { JSON.parse(body); } catch { return json({ error: 'body is not valid JSON' }, 400); } }
+    const updated_at = new Date().toISOString();
+    await env.DR_KV.put('profile', body, { metadata: { type, updated_at, bytes: body.length } });
+    return json({ ok: true, updated_at, bytes: body.length });
+  }
+  return methodNotAllowed('GET, PUT');
+}
+
+/* ---------- events ---------- */
+
+async function postEvents(request, env) {
+  const body = await readBody(request);
+  if (body === null) return json({ error: `body over ${MAX_BODY} bytes` }, 413);
+  let raw;
+  try { raw = parseEvents(body); } catch (e) { return json({ error: 'body must be {events:[...]}, a JSON array, or JSONL' }, 400); }
+  if (raw.length > MAX_EVENTS) return json({ error: `at most ${MAX_EVENTS} events per request` }, 413);
+  const now = Date.now(), received_at = new Date(now).toISOString();
+  const events = [], rejected = [];
+  raw.forEach((e, i) => { const c = clean(e, received_at); c ? events.push(c) : rejected.push(i); });
+  if (!events.length) return json({ ok: false, stored: 0, rejected }, rejected.length ? 400 : 200);
+
+  if (env.DB) {
+    await ensureTable(env.DB);
+    const stmt = env.DB.prepare('INSERT OR IGNORE INTO events (eid, received_ms, ts, item_id, action, body) VALUES (?, ?, ?, ?, ?, ?)');
+    await env.DB.batch(events.map(e => stmt.bind(e.eid, now, e.ts, e.item_id, e.action, JSON.stringify(e))));
+  } else {
+    // One KV key per batch; the key starts with the receive time so `since` can skip old batches by name.
+    const key = `ev:${String(now).padStart(15, '0')}:${crypto.randomUUID().slice(0, 8)}`;
+    await env.DR_KV.put(key, JSON.stringify(events), { metadata: { n: events.length } });
+  }
+  return json({ ok: true, stored: events.length, rejected, received_at });
+}
+
+async function getEvents(request, env, url) {
+  const sinceMs = parseSince(url.searchParams.get('since'));
+  if (sinceMs === undefined) return json({ error: 'since must be an ISO time or epoch milliseconds' }, 400);
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '5000', 10) || 5000, 1), 20000);
+  let out = [], until = sinceMs;
+
+  if (env.DB) {
+    await ensureTable(env.DB);
+    const { results } = await env.DB.prepare('SELECT received_ms, body FROM events WHERE received_ms > ? ORDER BY received_ms, rowid LIMIT ?').bind(sinceMs, limit).all();
+    for (const r of results) { out.push(JSON.parse(r.body)); until = Math.max(until, r.received_ms); }
+  } else {
+    const keys = [];
+    let cursor;
+    do {
+      const page = await env.DR_KV.list({ prefix: 'ev:', cursor });
+      for (const k of page.keys) { const ms = parseInt(k.name.split(':')[1], 10); if (ms > sinceMs) keys.push({ name: k.name, ms }); }
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    keys.sort((a, b) => a.ms - b.ms || a.name.localeCompare(b.name));
+    for (let i = 0; i < keys.length && out.length < limit; i += 20) {
+      const chunk = keys.slice(i, i + 20);
+      const vals = await Promise.all(chunk.map(k => env.DR_KV.get(k.name, 'json')));
+      vals.forEach((v, j) => { if (Array.isArray(v) && out.length < limit) { out.push(...v); until = Math.max(until, chunk[j].ms); } });
+    }
+  }
+  // Clients resend after a dropped response; the eid makes that harmless.
+  const seen = new Set();
+  out = out.filter(e => !e.eid || (seen.has(e.eid) ? false : (seen.add(e.eid), true)));
+  const untilIso = new Date(until || 0).toISOString();
+  const wantsJsonl = url.searchParams.get('format') === 'jsonl' || /application\/x-ndjson|application\/jsonl/.test(request.headers.get('accept') || '');
+  if (wantsJsonl) {
+    return new Response(out.map(e => JSON.stringify(e)).join('\n') + (out.length ? '\n' : ''), { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'x-until': untilIso, 'x-count': String(out.length) } });
+  }
+  return json({ events: out, count: out.length, until: untilIso });
+}
+
+function parseEvents(body) {
+  const t = body.trim();
+  if (!t) return [];
+  if (t[0] === '[') return JSON.parse(t);
+  if (t[0] === '{') {
+    try { const o = JSON.parse(t); if (Array.isArray(o.events)) return o.events; return [o]; }
+    catch { /* fall through: JSONL whose lines are objects */ }
+  }
+  return t.split('\n').map(l => l.trim()).filter(Boolean).map(l => JSON.parse(l));
+}
+
+function clean(e, received_at) {
+  if (!e || typeof e !== 'object' || !ACTIONS.has(e.action)) return null;
+  const str = (v, n) => (v === undefined || v === null ? null : String(v).slice(0, n));
+  const ts = typeof e.ts === 'string' && !isNaN(Date.parse(e.ts)) ? new Date(Date.parse(e.ts)).toISOString()
+    : typeof e.ts === 'number' ? new Date(e.ts < 1e12 ? e.ts * 1000 : e.ts).toISOString() : received_at;
+  const out = { ts, item_id: str(e.item_id, 64), action: e.action };
+  if (e.note !== undefined && e.note !== null && e.note !== '') out.note = str(e.note, 2000);
+  if (e.said !== undefined) out.said = str(e.said, 2000);
+  if (e.change !== undefined) out.change = str(e.change, 2000);
+  out.eid = str(e.eid, 40) || crypto.randomUUID();
+  out.received_at = received_at;
+  return out;
+}
+
+function parseSince(s) {
+  if (s === null || s === '') return 0;
+  if (/^\d+$/.test(s)) { const n = parseInt(s, 10); return n < 1e12 ? n * 1000 : n; }
+  const t = Date.parse(s);
+  return isNaN(t) ? undefined : t;
+}
+
+let tableReady = false;
+async function ensureTable(db) {
+  if (tableReady) return;
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS events (rowid INTEGER PRIMARY KEY, eid TEXT UNIQUE, received_ms INTEGER NOT NULL, ts TEXT, item_id TEXT, action TEXT NOT NULL, body TEXT NOT NULL)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS events_received ON events (received_ms)'),
+  ]);
+  tableReady = true;
+}
+
+/* ---------- helpers ---------- */
+
+async function authorized(request, secret) {
+  const h = request.headers.get('authorization') || '';
+  const given = h.toLowerCase().startsWith('bearer ') ? h.slice(7).trim() : (request.headers.get('x-dr-token') || '').trim();
+  if (!given) return false;
+  // Compare digests so the check takes the same time whatever the input.
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(given)), crypto.subtle.digest('SHA-256', enc.encode(secret))]);
+  return crypto.subtle.timingSafeEqual ? crypto.subtle.timingSafeEqual(a, b) : equalBytes(new Uint8Array(a), new Uint8Array(b));
+}
+function equalBytes(a, b) { let d = a.length ^ b.length; for (let i = 0; i < a.length && i < b.length; i++) d |= a[i] ^ b[i]; return d === 0; }
+
+async function readBody(request) {
+  const len = parseInt(request.headers.get('content-length') || '0', 10);
+  if (len > MAX_BODY) return null;
+  const text = await request.text();
+  return text.length > MAX_BODY ? null : text;
+}
+
+// Token-based (no cookies), so any origin may call; the onboarding app can run on localhost.
+function cors() {
+  return {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type, x-dr-token',
+    'access-control-max-age': '86400',
+  };
+}
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+}
+function methodNotAllowed(allow) { return new Response(JSON.stringify({ error: 'method not allowed' }), { status: 405, headers: { allow, 'content-type': 'application/json' } }); }

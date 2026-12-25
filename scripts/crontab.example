@@ -1,0 +1,5 @@
+# Linux/macOS cron: every day at 06:30. Edit with `crontab -e` and replace /PATH/TO/daily-reads.
+# cron has a bare PATH; run_daily.sh adds ~/.local/bin (claude CLI) and Homebrew paths itself.
+30 6 * * * /bin/bash /PATH/TO/daily-reads/scripts/run_daily.sh >/dev/null 2>&1
+# Build only (self-hosting, no Cloudflare deploy):
+# 30 6 * * * DEPLOY=0 /bin/bash /PATH/TO/daily-reads/scripts/run_daily.sh >/dev/null 2>&1

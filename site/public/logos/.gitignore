@@ -1,0 +1,7 @@
+# Logos for your own sources are cached here by the pipeline (from me/cache/logos).
+# They are specific to you, so only the generic marks below are committed.
+*
+!.gitignore
+!arxiv.png
+!nber.png
+!zotero.png

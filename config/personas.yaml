@@ -1,0 +1,105 @@
+# Starting profiles. Onboarding shows these as cards; picking one pre-fills
+# me/profile.yaml (media, sections, per_day, freshness). Everything stays editable.
+# Ids are stable: the onboarding app and the pipeline both key on them.
+#
+# Section colours: blue|orange|green|violet|red|teal|amber|pink
+# Media: papers, research_orgs, substack, blogs, news, youtube, podcasts
+
+personas:
+  - id: researcher
+    label: Researcher
+    blurb: New papers and working papers in your field, plus the research-org reports around them.
+    media: [papers, research_orgs, substack, blogs]
+    per_day: 5
+    fresh_min: 2
+    sections:
+      - {id: papers, label: Papers & research, color: blue, media: [papers, research_orgs], kinds: [empirical, theory, review, data], per_day: 3, freshness: fresh}
+      - {id: field, label: Field writing, color: orange, media: [substack, blogs], per_day: 1, freshness: fresh}
+      - {id: writing, label: Good writing, color: green, media: [substack, blogs], per_day: 1, freshness: mixed}
+    backlogs:
+      - {id: classics, name: Classic essays, kind: archive_top, from: []}
+
+  - id: field_follower
+    label: Field follower
+    blurb: The best analysis and commentary in a field you track, with the occasional paper that matters.
+    media: [research_orgs, substack, blogs, papers, podcasts]
+    per_day: 5
+    fresh_min: 3
+    sections:
+      - {id: field, label: Analysis & commentary, color: orange, media: [substack, blogs], per_day: 3, freshness: fresh}
+      - {id: papers, label: Key research, color: blue, media: [papers, research_orgs], per_day: 1, freshness: fresh}
+      - {id: listen, label: Listen & watch, color: violet, media: [podcasts, youtube], per_day: 1, freshness: mixed}
+    backlogs:
+      - {id: classics, name: Classic essays, kind: archive_top, from: []}
+
+  - id: news_follower
+    label: News follower
+    blurb: What happened today that is worth knowing, filtered hard for substance over noise.
+    media: [news, substack, blogs, podcasts]
+    per_day: 6
+    fresh_min: 5
+    sections:
+      - {id: news, label: News, color: red, media: [news], per_day: 3, freshness: fresh}
+      - {id: analysis, label: Analysis, color: orange, media: [substack, blogs], per_day: 2, freshness: fresh}
+      - {id: listen, label: Listen, color: violet, media: [podcasts], per_day: 1, freshness: fresh}
+    backlogs: []
+
+  - id: deep_reader
+    label: Deep reader
+    blurb: Fewer, longer, better pieces. Essays and long-form that still hold up in five years.
+    media: [substack, blogs, podcasts]
+    per_day: 3
+    fresh_min: 1
+    sections:
+      - {id: writing, label: Good writing, color: green, media: [substack, blogs], per_day: 2, freshness: timeless}
+      - {id: listen, label: Long conversations, color: violet, media: [podcasts], per_day: 1, freshness: mixed}
+    backlogs:
+      - {id: classics, name: Classic essays, kind: archive_top, from: []}
+
+  - id: builder
+    label: Builder
+    blurb: Tools, techniques and engineering write-ups you can use this week, plus the talks behind them.
+    media: [blogs, substack, research_orgs, youtube, papers]
+    per_day: 5
+    fresh_min: 3
+    sections:
+      - {id: practice, label: Practice & tools, color: teal, media: [blogs, substack], per_day: 2, freshness: fresh}
+      - {id: papers, label: Research, color: blue, media: [papers, research_orgs], per_day: 2, freshness: fresh}
+      - {id: talks, label: Talks & videos, color: violet, media: [youtube, podcasts], per_day: 1, freshness: mixed}
+    backlogs: []
+
+  - id: policy_watcher
+    label: Policy watcher
+    blurb: What governments, regulators and think tanks are doing in your area, and the analysis that explains it.
+    media: [research_orgs, news, substack, blogs, papers, podcasts]
+    per_day: 5
+    fresh_min: 3
+    sections:
+      - {id: policy, label: Policy & regulation, color: amber, media: [research_orgs, news], kinds: [regulation, legislation, reports, hearings], per_day: 2, freshness: fresh}
+      - {id: analysis, label: Analysis, color: orange, media: [substack, blogs], per_day: 2, freshness: fresh}
+      - {id: research, label: Research, color: blue, media: [papers, research_orgs], per_day: 1, freshness: fresh}
+    backlogs: []
+
+  - id: generalist
+    label: Curious generalist
+    blurb: A wide, surprising mix across fields. Ideas over news; the best of each medium.
+    media: [substack, blogs, research_orgs, podcasts, youtube, papers]
+    per_day: 5
+    fresh_min: 2
+    sections:
+      - {id: ideas, label: Ideas, color: green, media: [substack, blogs], per_day: 2, freshness: mixed}
+      - {id: research, label: Research, color: blue, media: [papers, research_orgs], per_day: 1, freshness: fresh}
+      - {id: listen, label: Listen & watch, color: violet, media: [podcasts, youtube], per_day: 1, freshness: mixed}
+      - {id: wildcard, label: Tangents, color: amber, media: [substack, blogs, papers], per_day: 1, freshness: mixed}
+    backlogs:
+      - {id: classics, name: Classic essays, kind: archive_top, from: []}
+
+# Media type -> source types the fetcher understands (Contract 2).
+media_types:
+  papers: [arxiv_api, nber, repec_nep, rss, atom]
+  research_orgs: [rss, atom, substack]
+  substack: [substack]
+  blogs: [rss, atom]
+  news: [rss, atom]
+  youtube: [youtube]
+  podcasts: [podcast]

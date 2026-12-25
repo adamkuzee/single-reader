@@ -1,0 +1,67 @@
+# Starter sources: a general set across media for economics and AI research, AI labs and evals,
+# writing, video and podcasts. Every feed was checked to parse with recent items on 2026-12-25.
+#
+# Copy to me/sources.yaml (onboarding and `python -m pipeline discover` do this for you) and edit.
+# Shape (Contract 2): groups of {name, url, type, section, note}. Group names are free; a group named after a
+# medium (papers, research_orgs, substack, blogs, news, youtube, podcasts) sets the medium of its sources.
+#   type:    rss | atom | rss1 | arxiv_api | substack | youtube | podcast | nber | repec_nep  (inferred if omitted)
+#   section: a section id from your profile; if omitted, the first section that takes this medium
+#   role:    item (default) | curator (outbound links count as a signal; not shown) | backlog (archive-top classics)
+# arXiv sources take `categories` (and an optional `query`, arXiv API syntax); the RSS feed shows only today,
+# so the fetcher queries the API for the last --days days instead. `limit` caps results per run.
+
+papers:
+  - {name: "arXiv econ.GN", type: arxiv_api, categories: [econ.GN], limit: 200, note: "General economics"}
+  - {name: "arXiv cs.CY", type: arxiv_api, categories: [cs.CY], limit: 200, note: "Computers and society"}
+  - name: "arXiv AI economics and evaluation"
+    type: arxiv_api
+    categories: [cs.AI, cs.CL, cs.LG]
+    query: 'abs:"labor market" OR abs:productivity OR abs:"economic impact" OR abs:benchmark OR abs:"AI agents"'
+    limit: 150
+    note: "Keyword query; cs.AI alone is ~150 papers a day"
+  - {name: "NBER new working papers", url: "https://back.nber.org/rss/new.xml", type: nber, note: "No item dates; read from paper pages"}
+  - {name: "RePEc NEP-AIN", url: "https://nep.repec.org/rss/nep-ain.rss.xml", type: repec_nep, note: "Economics of AI, hand-curated weekly"}
+  - {name: "RePEc NEP-LAB", url: "https://nep.repec.org/rss/nep-lab.rss.xml", type: repec_nep, note: "Labour economics"}
+
+research_orgs:
+  - {name: "METR", url: "https://metr.org/feed.xml", note: "AI capability evaluations"}
+  - {name: "Epoch AI", url: "https://epoch.ai/atom.xml", type: atom, note: "AI trends data and reports"}
+  - {name: "Anthropic research", url: "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml", note: "Third-party feed of anthropic.com/research; titles only"}
+  - {name: "OpenAI News", url: "https://openai.com/news/rss.xml", limit: 40}
+  - {name: "Google DeepMind", url: "https://deepmind.google/blog/rss.xml"}
+  - {name: "GovAI", url: "https://www.governance.ai/post/rss.xml", note: "AI governance research"}
+
+substack:
+  - {name: "Import AI", url: "https://importai.substack.com/feed", note: "Weekly AI research roundup"}
+  - {name: "One Useful Thing", url: "https://www.oneusefulthing.org/feed", type: substack, note: "AI at work"}
+  - {name: "Understanding AI", url: "https://www.understandingai.org/feed", type: substack}
+  - {name: "Noahpinion", url: "https://www.noahpinion.blog/feed", type: substack, note: "Economics"}
+  - {name: "Construction Physics", url: "https://www.construction-physics.com/feed", type: substack, note: "Technology and industry"}
+  - {name: "Works in Progress", url: "https://www.worksinprogress.news/feed", type: substack, note: "Progress studies"}
+
+blogs:
+  - {name: "Astral Codex Ten", url: "https://www.astralcodexten.com/feed", type: substack, media: blogs, note: "Essays; strong archive"}
+  - {name: "Experimental History", url: "https://www.experimental-history.com/feed", type: substack, media: blogs, note: "Essays on science and psychology"}
+
+news:
+  - {name: "Ars Technica AI", url: "https://arstechnica.com/ai/feed/"}
+
+youtube:
+  - {name: "Dwarkesh Patel", url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCXl4i9dYBrFOabk0xGmbkRA", note: "Long interviews"}
+  - {name: "3Blue1Brown", url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCYO_jab_esuFRV4b17AJtAw", note: "Maths explainers"}
+  - {name: "Two Minute Papers", url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCbfYPyITQ-7l4upoX8nvctg", note: "Short paper explainers"}
+
+podcasts:
+  - {name: "Dwarkesh Podcast", url: "https://api.substack.com/feed/podcast/69345.rss", type: podcast, note: "Feed links transcripts"}
+  - {name: "EconTalk", url: "https://feeds.simplecast.com/wgl4xEgL", type: podcast, limit: 20}
+  - {name: "80,000 Hours Podcast", url: "https://feeds.transistor.fm/80000-hours-podcast", type: podcast, limit: 20}
+
+curators:          # not shown; when they link an item it counts as a signal
+  - {name: "Marginal Revolution", url: "https://marginalrevolution.com/feed"}
+  - {name: "LessWrong curated", url: "https://www.lesswrong.com/feed.xml?view=curated-rss"}
+  - {name: "Import AI", url: "https://importai.substack.com/feed"}
+
+backlog:           # archive-top classics for "mixed" or "timeless" sections (Substack archives)
+  - {name: "Astral Codex Ten", url: "https://www.astralcodexten.com/feed", type: substack}
+  - {name: "Experimental History", url: "https://www.experimental-history.com/feed", type: substack}
+  - {name: "Construction Physics", url: "https://www.construction-physics.com/feed", type: substack}
