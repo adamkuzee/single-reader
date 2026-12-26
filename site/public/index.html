@@ -376,12 +376,18 @@ html[data-mode=ph] .secs{grid-template-columns:repeat(2,minmax(0,1fr))}
 
 /* Grey look: neutral surfaces and headings; section colour stays on outlines, bars, chips, rings, icons. */
 .col-t h2,.col-t .n,.psec-h h2,.psec-h .n,.sec-h b,.sec-n{color:var(--ink)}
-.col,.psec,.solo{border-color:color-mix(in srgb,var(--c) 50%,var(--line))}
-.sec{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 45%,var(--line))}
+.col,.psec,.solo{border-color:color-mix(in srgb,var(--c) 28%,var(--line))}
+.sec{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 25%,var(--line))}
 .sec:hover{box-shadow:inset 0 0 0 1.5px var(--c)}
 .card,.panel{box-shadow:inset 0 0 0 1px var(--line)}
-.card.is-today{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 75%,var(--line))}
-.tile{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 45%,var(--line));color:var(--ink)}
+.card.is-today{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 45%,var(--line))}
+.tile{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 25%,var(--line));color:var(--ink)}
+
+/* Dim the white pills: selected tab, slot chips, badges become grey. */
+.tab[aria-selected=true]{background:color-mix(in srgb,var(--ink) 16%,var(--bg));color:var(--ink)}
+.tab[aria-selected=true] .n{color:var(--ink2);opacity:1}
+.tag.slot{background:color-mix(in srgb,var(--ink) 14%,var(--bg));color:var(--ink)}
+.badge{background:color-mix(in srgb,var(--ink) 22%,var(--bg));color:var(--ink)}
 </style>
 </head>
 <body>
@@ -493,8 +499,8 @@ const cssColor = (c, d) => isHex(c) || /^[a-z]{3,20}$/i.test(c || '') ? c : d;
 /* Outline look: white surfaces, colour on outlines and a few small marks, muted toward grey. */
 const colorVars = c => {
   const b = isHex(c) ? c : `var(--${c}-c)`;
-  const m = `color-mix(in oklab,${b} 82%,var(--ink2))`;
-  return `--x-c:${m};--c:${m};--t:color-mix(in srgb,${b} 3%,var(--bg));--s:var(--bg)`;
+  const m = `color-mix(in oklab,${b} 55%,light-dark(#6b6b6b,#808080))`;
+  return `--x-c:${m};--c:${m};--t:var(--bg);--s:var(--bg)`;
 };
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) && !u.startsWith('//') && !u.includes('..')) ? u : '';
