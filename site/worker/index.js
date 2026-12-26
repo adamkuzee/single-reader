@@ -7,15 +7,19 @@
 //                                    or Accept: application/x-ndjson. Pass `until` back as the next `since`.
 //   GET  /api/profile                auth. The stored profile (YAML or JSON, as it was PUT).
 //   PUT  /api/profile                auth. Store the profile (onboarding sync), max 256 KB.
+//   GET  /api/notes                  auth. Every stored note: {notes:[{item_id, text, title, url, source, section, updated}], count}.
+//   PUT  /api/notes/<item_id>        auth. Body {text, title, headline?, url, source, section, updated}. Empty text deletes the note.
+//   DELETE /api/notes/<item_id>      auth. Delete the note.
 //
 // Auth: "Authorization: Bearer <DR_TOKEN>" (or "X-DR-Token: <DR_TOKEN>"). Set it with
 // `wrangler secret put DR_TOKEN`. With no DR_TOKEN set, every route except /api/health is refused.
 //
 // Storage: KV binding DR_KV (required for /api). If a D1 binding DB is present, events go to D1
-// instead (table created on first use); the profile always lives in KV.
+// instead (table created on first use); the profile and notes always live in KV (one key per note).
 // Everything that isn't /api/* is answered by the static assets and never reaches this code.
 
-const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer']);
+const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note']);
+const MAX_NOTE = 20000;
 const MAX_BODY = 256 * 1024;
 const MAX_EVENTS = 1000;
 const VERSION = 1;
@@ -49,10 +53,13 @@ async function route(request, env, url) {
     return json({ ok: true, service: 'daily-reads', version: VERSION, storage: { kv: !!env.DR_KV, d1: !!env.DB }, auth: !!env.DR_TOKEN });
   }
 
-  if (path !== '/api/events' && path !== '/api/profile') return json({ error: 'not found' }, 404);
+  const noteM = path.match(/^\/api\/notes(?:\/([^/]+))?$/);
+  if (path !== '/api/events' && path !== '/api/profile' && !noteM) return json({ error: 'not found' }, 404);
   if (!env.DR_TOKEN) return json({ error: 'DR_TOKEN is not set on this worker. Run: wrangler secret put DR_TOKEN' }, 503);
   if (!(await authorized(request, env.DR_TOKEN))) return json({ error: 'unauthorized' }, 401);
   if (!env.DR_KV && !(path === '/api/events' && env.DB)) return json({ error: 'no storage bound: add the DR_KV namespace in wrangler.jsonc' }, 503);
+
+  if (noteM) return notes(request, env, noteM[1]);
 
   if (path === '/api/events') {
     if (m === 'POST') return postEvents(request, env);
@@ -76,6 +83,54 @@ async function route(request, env, url) {
     return json({ ok: true, updated_at, bytes: body.length });
   }
   return methodNotAllowed('GET, PUT');
+}
+
+/* ---------- notes ---------- */
+
+const NOTE_ID = /^[\w.:-]{1,64}$/;
+async function notes(request, env, rawId) {
+  const m = request.method;
+  if (!rawId) {
+    if (m !== 'GET') return methodNotAllowed('GET');
+    const names = [];
+    let cursor;
+    do {
+      const page = await env.DR_KV.list({ prefix: 'note:', cursor });
+      names.push(...page.keys.map(k => k.name));
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    const out = [];
+    for (let i = 0; i < names.length; i += 20) {
+      const vals = await Promise.all(names.slice(i, i + 20).map(n => env.DR_KV.get(n, 'json')));
+      for (const v of vals) if (v && v.item_id && v.text) out.push(v);
+    }
+    out.sort((a, b) => String(a.updated).localeCompare(String(b.updated)));
+    return json({ notes: out, count: out.length });
+  }
+  let id;
+  try { id = decodeURIComponent(rawId); } catch { return json({ error: 'bad item id' }, 400); }
+  if (!NOTE_ID.test(id)) return json({ error: 'bad item id' }, 400);
+  const key = 'note:' + id;
+  if (m === 'GET') {
+    const v = await env.DR_KV.get(key, 'json');
+    return v ? json(v) : json({ error: 'no note for this item' }, 404);
+  }
+  if (m === 'DELETE') { await env.DR_KV.delete(key); return json({ ok: true, deleted: id }); }
+  if (m !== 'PUT') return methodNotAllowed('GET, PUT, DELETE');
+  const body = await readBody(request);
+  if (body === null) return json({ error: `body over ${MAX_BODY} bytes` }, 413);
+  let b;
+  try { b = JSON.parse(body || '{}'); } catch { return json({ error: 'body must be JSON {text, title, url, source, section, updated}' }, 400); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'body must be a JSON object' }, 400);
+  const text = typeof b.text === 'string' ? b.text : '';
+  if (!text.trim()) { await env.DR_KV.delete(key); return json({ ok: true, deleted: id }); }
+  if (text.length > MAX_NOTE) return json({ error: `note over ${MAX_NOTE} characters` }, 413);
+  const str = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
+  const t = Date.parse(b.updated);
+  const note = { item_id: id, text, title: str(b.title, 500), headline: str(b.headline, 500), url: str(b.url, 2000), source: str(b.source, 200), section: str(b.section, 64),
+    updated: isNaN(t) ? new Date().toISOString() : new Date(t).toISOString(), received_at: new Date().toISOString() };
+  await env.DR_KV.put(key, JSON.stringify(note));
+  return json({ ok: true, note });
 }
 
 /* ---------- events ---------- */
@@ -156,7 +211,7 @@ function clean(e, received_at) {
   const ts = typeof e.ts === 'string' && !isNaN(Date.parse(e.ts)) ? new Date(Date.parse(e.ts)).toISOString()
     : typeof e.ts === 'number' ? new Date(e.ts < 1e12 ? e.ts * 1000 : e.ts).toISOString() : received_at;
   const out = { ts, item_id: str(e.item_id, 64), action: e.action };
-  if (e.note !== undefined && e.note !== null && e.note !== '') out.note = str(e.note, 2000);
+  if (e.note !== undefined && e.note !== null && e.note !== '') out.note = str(e.note, e.action === 'note' ? MAX_NOTE : 2000);
   if (e.said !== undefined) out.said = str(e.said, 2000);
   if (e.change !== undefined) out.change = str(e.change, 2000);
   out.eid = str(e.eid, 40) || crypto.randomUUID();
@@ -205,7 +260,7 @@ async function readBody(request) {
 function cors() {
   return {
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+    'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'access-control-allow-headers': 'authorization, content-type, x-dr-token',
     'access-control-max-age': '86400',
   };

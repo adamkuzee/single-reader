@@ -81,3 +81,5 @@ tuning:                          # optional "Tune it" answers (best-worst sets);
   # consistency: {repeats: 2, agree: 1.5, rate: 0.75}         # how often repeated sets got the same answer
 
 steer_log: []                    # [{date, said, change, status}], appended when you steer the reader
+
+notes: {export_dir: me/notes/}   # `pipeline notes` writes your reader notes here as Markdown (e.g. an Obsidian vault folder)

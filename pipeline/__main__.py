@@ -9,8 +9,9 @@
   build           site/public/data.json (+ logos)
   discover        verify candidate URLs into me/sources.yaml, or --suggest from the starter set
   import_follows  Substack public profile, OPML, X handles or following.js -> sources
-  sync            pull feedback from the Worker /api/events
+  sync            pull feedback from the Worker /api/events, notes from /api/notes
   feedback        fold me/feedback.jsonl into the profile and triage examples
+  notes           export reader notes as Markdown to notes.export_dir (default me/notes/)
   tasks           onboarding: list open agent tasks (me/agent_tasks.jsonl)
   status          onboarding: report progress to the page (me/agent_status.json)
 
@@ -109,6 +110,9 @@ def main(argv=None):
     fb = p("feedback")
     fb.add_argument("--paste", help="JSONL copied from the reader's Sync link")
 
+    nt = p("notes")
+    nt.add_argument("--out", help="export here instead of the profile's notes.export_dir")
+
     tk = p("tasks")
     tk.add_argument("--all", action="store_true", help="include done/failed/skipped tasks")
     ss = p("status")
@@ -130,10 +134,10 @@ def main(argv=None):
     Ctx.verbose = not a.quiet
     Ctx.me.mkdir(parents=True, exist_ok=True)
 
-    from . import agent, build, cards, discover, enrich, feedback, fetch, import_follows, judge, sync, triage
+    from . import agent, build, cards, discover, enrich, feedback, fetch, import_follows, judge, notes, sync, triage
     table = {"tasks": agent.tasks_main, "status": agent.status_main, "run": cmd_run, "fetch": fetch.main, "enrich": enrich.main, "triage": triage.main, "judge": judge.main,
              "cards": cards.main, "build": build.main, "discover": discover.main,
-             "import_follows": import_follows.main, "sync": sync.main, "feedback": feedback.main}
+             "import_follows": import_follows.main, "sync": sync.main, "feedback": feedback.main, "notes": notes.main}
     return table[a.cmd](a) or 0
 
 

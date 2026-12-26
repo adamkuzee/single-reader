@@ -131,6 +131,18 @@ sync: {url: https://daily-reads.<their-subdomain>.workers.dev}
 
 The site is **public** unless they protect it; offer the Cloudflare Access recipe in `README.md`.
 
+**Notes:** the reader saves notes to the worker (`/api/notes`), and each daily run exports them as
+Markdown, one file per item, to `me/notes/`. Ask whether they keep notes somewhere, such as an Obsidian
+vault, and if so point the export there:
+
+```yaml
+# me/profile.yaml
+notes: {export_dir: ~/Documents/Obsidian/Vault/Reads}   # absolute, ~, or relative to the repo root
+```
+
+Then run `.venv/bin/python -m pipeline notes` once to check. Files they edit are never overwritten (a
+`… (daily-reads).md` copy is written instead).
+
 **Elsewhere:** follow `docs/self-hosting.md` (GitHub Pages, Netlify, any static host, or just
 `python -m http.server` in `site/public`). Without the worker, feedback stays in the browser and the person
 uses the reader's "Copy events" button; paste what they give you with
@@ -150,7 +162,7 @@ uses the reader's "Copy events" button; paste what they give you with
   `wrangler.jsonc` with the KV id.
 - Local only: `DEPLOY=0 scripts/run_daily.sh` in the schedule.
 
-`scripts/run_daily.sh` does `sync → run → deploy` and keeps the last good page if anything fails.
+`scripts/run_daily.sh` does `sync → notes → run → deploy` and keeps the last good page if anything fails.
 
 **Check:** the scheduled job ran once by hand and wrote today's log without errors.
 

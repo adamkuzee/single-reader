@@ -213,6 +213,12 @@ body.docked main{margin-right:var(--rw)}
 .lbl{font-size:14px;font-weight:600;color:var(--ink2);margin:18px 0 6px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
 textarea{width:100%;min-height:90px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;background:var(--bg);resize:vertical}
+.note-st{display:flex;align-items:center;gap:4px;min-height:20px;margin:6px 2px 0!important;font-size:13px;color:var(--ink2)}
+.note-st svg.g{width:14px;height:14px;color:var(--green-c, var(--c))}
+.note-st button{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;font-size:13px}
+.nm{display:inline-flex;align-items:center;color:var(--c)}
+.nm svg.g{width:14px;height:14px;stroke-width:2.3}
+.li .nx{display:block;color:var(--ink);font-size:13px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .why{background:var(--s);border-radius:14px;padding:12px 14px;margin:0 0 14px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 25%,transparent)}
 @media (max-width:899px){
   .reader{top:auto;left:0;right:0;bottom:0;width:auto;height:calc(100% - 44px);border:0;border-radius:22px 22px 0 0;box-shadow:var(--shadow);z-index:60;transform:translateY(105%);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
@@ -423,6 +429,7 @@ const P = {
   news:'<rect x="3" y="5" width="15" height="15" rx="1.5"/><path d="M18 9h3v9a2 2 0 0 1-2 2M6 9h9M6 13h9M6 17h5"/>',
   /* ui */
   book:'<path d="M6 3h12v18l-6-4-6 4z"/>',
+  note:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
   check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
   link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   shelf:'<path d="M4 20h16M6 20V6M10 20V4M14 20l-2-14M18 20V8"/>',
@@ -487,6 +494,8 @@ let D, SECS = [], SC = {}, TOP = {}, items = [], classics = [], picks = [], byId
 let st = {view:'main', filt:{}, read:{}, saved:{}, skip:{}, more:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) st = {...st, ...s}; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+/* notes: {id: {text, updated (ISO), synced, title, headline, url, source, section}}; older versions kept a plain string */
+for (const [k, v] of Object.entries(st.notes || {})) { if (typeof v === 'string') { if (v) st.notes[k] = {text:v, updated:new Date(0).toISOString(), synced:false}; else delete st.notes[k]; } else if (!v || typeof v !== 'object') delete st.notes[k]; }
 
 /* ---------- feedback events (Contract 4) ---------- */
 let events = []; try { events = JSON.parse(localStorage.getItem(EKEY) || '[]') || []; } catch (e) {}
@@ -523,11 +532,90 @@ async function detectWorker(){
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
     const r = await fetch('/api/health', {signal:ctl.signal, cache:'no-store'}); clearTimeout(t);
     const j = r.ok && /json/.test(r.headers.get('content-type') || '') ? await r.json() : null;
-    if (j && j.service === 'daily-reads') { sync.mode = 'worker'; sync.health = j; flush(); }
+    if (j && j.service === 'daily-reads') { sync.mode = 'worker'; sync.health = j; flush(); pullNotes(); }
   } catch (e) {}
   updateSyncBadge(); if (st.view === 'tune') refreshSync();
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { Object.keys(noteT).forEach(id => commitNote(id, true)); flush(true); }
+  else pullNotes();
+});
+
+/* ---------- notes: saved here, on the worker (/api/notes) when there is one, and sent as `note` events ---------- */
+const noteT = {}, noteSt = {};
+const noteOf = id => { const n = st.notes[id]; return n && n.text ? n : null; };
+const noteAuth = () => ({authorization:'Bearer ' + sync.token});
+const canSyncNotes = () => sync.mode === 'worker' && sync.token && !sync.bad;
+function noteMeta(id){ const it = byId[id], n = st.notes[id] || {};
+  return it ? {title:it.title || it.h || '', headline:it.h || '', url:it.url || '', source:it.source || '', section:it.k || ''}
+    : {title:n.title || '', headline:n.headline || '', url:n.url || '', source:n.source || '', section:n.section || ''}; }
+function noteInput(id, text){
+  const had = !!noteOf(id);
+  st.notes[id] = {...(st.notes[id] || {}), ...noteMeta(id), text, updated:new Date().toISOString(), synced:false};
+  save(); setNoteSt(id, 'typing');
+  clearTimeout(noteT[id]); noteT[id] = setTimeout(() => commitNote(id), 1500);
+  if (had !== !!noteOf(id)) refresh(true);
+}
+function commitNote(id, keepalive){
+  clearTimeout(noteT[id]); delete noteT[id];
+  const n = st.notes[id]; if (!n) return;
+  // one pending `note` event per item: the latest text replaces any unsent earlier one
+  const before = events.length; events = events.filter(e => !(e.action === 'note' && e.item_id === id)); if (events.length !== before) saveEvents();
+  emit('note', id, n.text);   // empty text: an event with no note, meaning the note was deleted
+  return pushNote(id, keepalive);
+}
+async function pushNote(id, keepalive){
+  const n = st.notes[id]; if (!n) return;
+  if (!canSyncNotes()) { setNoteSt(id, 'local'); return; }
+  setNoteSt(id, 'saving');
+  try {
+    const u = '/api/notes/' + encodeURIComponent(id);
+    const r = n.text
+      ? await fetch(u, {method:'PUT', keepalive:!!keepalive, headers:{'content-type':'application/json', ...noteAuth()}, body:JSON.stringify({text:n.text, ...noteMeta(id), updated:n.updated})})
+      : await fetch(u, {method:'DELETE', keepalive:!!keepalive, headers:noteAuth()});
+    if (r.status === 401 || r.status === 403) { sync.bad = true; updateSyncBadge(); setNoteSt(id, 'local'); return; }
+    if (!r.ok) { setNoteSt(id, 'local'); return; }
+    const cur = st.notes[id];
+    if (cur && cur.updated === n.updated) { if (cur.text) cur.synced = true; else delete st.notes[id]; save(); }
+    setNoteSt(id, 'saved');
+  } catch (e) { setNoteSt(id, 'local'); }
+}
+let pulling = false;
+async function pullNotes(){
+  if (!canSyncNotes() || pulling) return;
+  pulling = true;
+  try {
+    const r = await fetch('/api/notes', {headers:noteAuth(), cache:'no-store'});
+    if (r.status === 401 || r.status === 403) { sync.bad = true; updateSyncBadge(); return; }
+    if (!r.ok) return;
+    const srv = {}; ((await r.json()).notes || []).forEach(n => { if (n && n.item_id) srv[n.item_id] = n; });
+    const busy = id => !!noteT[id];   // unsaved typing here wins; it is pushed when the debounce fires
+    const ms = s => Date.parse(s) || 0, push = [];
+    let changed = false;
+    for (const [id, n] of Object.entries(srv)) {
+      const l = st.notes[id]; if (busy(id)) continue;
+      if (!l || ms(n.updated) > ms(l.updated)) { st.notes[id] = {text:n.text, updated:n.updated, synced:true, title:n.title || '', headline:n.headline || '', url:n.url || '', source:n.source || '', section:n.section || ''}; changed = true; }
+      else if (l.text === n.text) l.synced = true;
+      else if (!l.synced) push.push(id);
+    }
+    for (const [id, l] of Object.entries(st.notes)) {
+      if (srv[id] || busy(id)) continue;
+      if (l.synced) { delete st.notes[id]; changed = true; }   // deleted on another device
+      else push.push(id);                                      // written here before sync was set up
+    }
+    save(); push.forEach(id => pushNote(id));
+    if (changed && D) refresh();
+  } catch (e) {} finally { pulling = false; }
+}
+function noteStHTML(id){
+  const s = noteSt[id] || (noteOf(id) ? (noteOf(id).synced ? 'saved' : 'local') : '');
+  if (s === 'typing' || s === 'saving') return 'Saving…';
+  if (s === 'saved') return `${g('check')}Saved`;
+  if (s === 'local') return 'Saved on this device only' + (sync.mode === 'worker' && (!sync.token || sync.bad) ? ' · <button type="button" data-act="sync">Connect sync</button>' : '');
+  return '';
+}
+function setNoteSt(id, s){ noteSt[id] = s; const el = st.open === id && reader.querySelector('#note-st'); if (el) el.innerHTML = noteStHTML(id); }
+const noteMark = id => noteOf(id) ? `<span class="nm" title="You wrote a note">${g('note')}</span>` : '';
 
 /* ---------- data ---------- */
 const sid = s => { let k = String(s || 'other').toLowerCase().replace(/[^a-z0-9_-]+/g, '-'); if (k === 'today' || k === BK) k = 'sec-' + k; return k; };
@@ -635,6 +723,7 @@ const secItems = k => k === BK ? classics : items.filter(i => i.k === k);
 const sorted = k => secItems(k).slice().sort((a,b) => (b.today-a.today) || ((b.slot?1:0)-(a.slot?1:0)) || (b.score-a.score) || (b.week-a.week) || ((b.reactions||0)-(a.reactions||0)));
 const unread = list => list.filter(i => !st.read[i.id] && !st.skip[i.id]).length;
 const savedList = () => [...items, ...classics].filter(i => st.saved[i.id]);
+const notedList = () => Object.entries(st.notes).filter(([, n]) => n && n.text).sort((a, b) => String(b[1].updated).localeCompare(String(a[1].updated)));
 const listsLeft = () => lists().reduce((s, l) => s + l.items.length - listDone(l), 0);
 const listsAll = () => lists().reduce((s, l) => s + l.items.length, 0);
 const listsDoneN = () => lists().reduce((s, l) => s + listDone(l), 0);
@@ -659,7 +748,7 @@ const card = it => {
     <h3 class="c-h">${esc(it.h)}</h3>
     ${it.snip ? `<p class="c-sum">${esc(it.snip)}</p>` : ''}
     ${why ? `<p class="c-why">${g('plus')}<span>${esc(why)}</span></p>` : ''}
-    <div class="c-foot"><span class="cf">${read ? `<span class="done">${g('check')}Read</span> · ` : skip ? '<span class="done">Skipped</span> · ' : ''}${esc([it.kind || TYPES[it.type]].filter(Boolean).join(''))} · ${a.old?g('shelf'):''}${esc(a.t)}${it.min ? ' · ' + mins(it.min) : ''}</span>
+    <div class="c-foot"><span class="cf">${noteMark(it.id)}${read ? `<span class="done">${g('check')}Read</span> · ` : skip ? '<span class="done">Skipped</span> · ' : ''}${esc([it.kind || TYPES[it.type]].filter(Boolean).join(''))} · ${a.old?g('shelf'):''}${esc(a.t)}${it.min ? ' · ' + mins(it.min) : ''}</span>
       <button class="save${st.saved[it.id]?' on':''}" type="button" data-act="save" aria-pressed="${!!st.saved[it.id]}" aria-label="Save">${g('book')}</button></div>
   </article>`;
 };
@@ -680,12 +769,16 @@ function backlogBody(one){
     return panel('list:' + (L.id || L.name), false, listIcon(L), esc(L.name || 'Reading list'), `${esc(L.source ? L.source + ' · ' : '')}${done} of ${L.items.length} done`, inner, `<div class="bar"><i style="width:${L.items.length ? Math.round(done/L.items.length*100) : 0}%"></i></div>`);
   }).join('');
   const saved = panel('saved', svl.length > 0, icoBox('book'), 'Saved', `${svl.length} item${svl.length===1?'':'s'}`, svl.length ? `<div class="cg">${svl.map(one).join('')}</div>` : '<p class="empty">Bookmark any card to keep it here.</p>');
+  const nl = notedList();
+  const noteRow = ([id, n]) => { const m = noteMeta(id), u = safeUrl(m.url), tag = u ? 'a' : 'div';
+    return `<${tag} class="li"${u ? ` href="${esc(u)}" target="_blank" rel="noopener"` : ''}><span class="box">${g('note')}</span><span><span class="tt">${esc(m.headline || m.title || 'Untitled')}</span><small>${esc([m.source, 'noted ' + String(n.updated || '').slice(0, 10)].filter(Boolean).join(' · '))}</small><span class="nx">${esc(n.text)}</span></span></${tag}>`; };
+  const notesP = panel('notes', false, icoBox('note'), 'Notes', `${nl.length} item${nl.length===1?'':'s'}`, nl.length ? `<div class="cg">${nl.map(x => byId[x[0]] ? one(byId[x[0]]) : noteRow(x)).join('')}</div>` : '<p class="empty">Write a note on any item to keep it here.</p>');
   const W = writers();
   const ws = W.map(([s, l]) => { const lf = f === 'all' ? l : f === 'week' ? [] : l.filter(i => i.topic === f); if (!lf.length) return '';
     const lead = l.find(i => i.mark && i.mark.logo) || l[0];
     return panel('w:' + s, false, icoLogo(lead.mark && lead.mark.logo, s), esc(l[0].source || s), `${lf.length} essay${lf.length===1?'':'s'} · top score ${l[0].score}`, `<div class="cg">${lf.map(one).join('')}</div>`, '', 'sub'); }).join('');
   const cl = classics.length ? panel('classics', true, icoBox('shelf'), 'Classic essays', `${classics.length} by ${W.length} writer${W.length===1?'':'s'}`, ws || '<p class="empty">Nothing matches this filter.</p>') : '';
-  return ls + saved + cl;
+  return ls + saved + notesP + cl;
 }
 
 /* ---------- header ---------- */
@@ -772,7 +865,7 @@ const row = it => {
     <div class="r-main"><div class="r-src"><b>${esc(srcLine(it))}</b>${byLine(it) ? ' · ' + esc(byLine(it)) : ''}</div>
       <h3 class="r-h">${esc(it.h)}</h3>
       ${detail ? `<p class="r-d">${esc(detail)}</p>` : ''}
-      <div class="r-meta">${it.today ? `<span class="tag today">${g('sun')}Today</span>` : ''}${it.week ? `<span class="tag wk">${g('week')}This week</span>` : ''}${read ? `<span class="done">${g('check')}Read</span>` : ''}${it.topic ? `<span title="${esc(topicLabel(it.topic))}">${g(topicGlyph(it.topic))}</span>` : ''}<span>${esc([TYPES[it.type], a.t, mins(it.min)].filter(Boolean).join(' · '))}</span></div></div>
+      <div class="r-meta">${it.today ? `<span class="tag today">${g('sun')}Today</span>` : ''}${it.week ? `<span class="tag wk">${g('week')}This week</span>` : ''}${noteMark(it.id)}${read ? `<span class="done">${g('check')}Read</span>` : ''}${it.topic ? `<span title="${esc(topicLabel(it.topic))}">${g(topicGlyph(it.topic))}</span>` : ''}<span>${esc([TYPES[it.type], a.t, mins(it.min)].filter(Boolean).join(' · '))}</span></div></div>
     ${ring(it.score)}
   </article>`;
 };
@@ -785,7 +878,7 @@ function phMain(){
     else if (!list.length) body = '<p class="empty" style="padding:0 14px 12px">Nothing here today.</p>';
     return `<section class="psec" id="ps-${k}" style="${sv(k)}">
       <button class="psec-h" type="button" ${only ? '' : `data-toggle="${k}"`} aria-expanded="${open}">${only ? '' : g('down','chev')}<h2>${esc(secShort(k))}</h2><span class="n">${secCount(k)}</span>
-        <small>${k === BK ? [lists().length ? 'lists' : '', 'saved', classics.length ? 'classics' : ''].filter(Boolean).join(', ') : `${secItems(k).filter(i=>i.today).length} today · ${weekCount(k)} this week`}</small></button>
+        <small>${k === BK ? [lists().length ? 'lists' : '', 'saved', notedList().length ? 'notes' : '', classics.length ? 'classics' : ''].filter(Boolean).join(', ') : `${secItems(k).filter(i=>i.today).length} today · ${weekCount(k)} this week`}</small></button>
       ${only ? `<div class="pfilt">${filterSel(k)}</div>` : ''}
       ${open ? `<div class="psec-b">${body}</div>` : ''}</section>`;
   };
@@ -821,7 +914,7 @@ function syncPanel(){
     ? `<p class="sub">Your feedback goes straight to this site's worker. The daily run picks it up with <code>python -m pipeline sync</code>.</p>${tokenForm}
        <p class="note">${n ? `${n} event${n===1?'':'s'} waiting to send.` : 'Nothing waiting to send.'}${sync.last ? ` Last sent ${esc(new Date(sync.last).toLocaleString('en-GB', {dateStyle:'medium', timeStyle:'short'}))}.` : ''}</p>
        ${n && sync.token ? `<div class="acts"><button class="btn" type="button" data-act="flush">${g('sync')}Send now</button></div>` : ''}`
-    : `<p class="sub">No server here, so your opens, saves, skips and steering notes stay in this browser. Copy them and paste into <code>me/feedback.jsonl</code> (or give them to your agent) before the next daily run.</p>
+    : `<p class="sub">No server here, so your opens, saves, skips, steering and notes stay in this browser. Copy them and paste into <code>me/feedback.jsonl</code> (or give them to your agent) before the next daily run.</p>
        ${n ? `<pre class="jsonl" id="jsonl" tabindex="0" aria-label="Pending events">${esc(jsonl())}</pre>
        <div class="acts"><button class="btn pri" type="button" data-act="copy">${g('copy')}Copy ${n} event${n===1?'':'s'}</button><button class="btn" type="button" data-act="download">${g('dl')}Download .jsonl</button><button class="btn" type="button" data-act="cleared">${g('check')}Mark as synced</button></div>`
        : `<p class="note">Nothing to sync.${sync.last ? ` Last synced ${esc(new Date(sync.last).toLocaleString('en-GB', {dateStyle:'medium', timeStyle:'short'}))}.` : ''}</p>`}`;
@@ -958,7 +1051,8 @@ function readerHTML(it){
         <button class="btn" type="button" data-act="skip" aria-pressed="${!!st.skip[id]}">${g('no')}Not for me</button>
       </div>
       <label class="lbl" for="note" style="display:block">Note</label>
-      <textarea id="note" placeholder="Only you see this">${esc(st.notes[id] || '')}</textarea>
+      <textarea id="note" placeholder="Only you see this">${esc((st.notes[id] || {}).text || '')}</textarea>
+      <p class="note-st" id="note-st" aria-live="polite">${noteStHTML(id)}</p>
     </div>`;
 }
 function openReader(id, keep){
@@ -976,7 +1070,7 @@ function openReader(id, keep){
   document.querySelectorAll('.card.is-open').forEach(c => c.classList.remove('is-open'));
   const c = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   if (c) { c.classList.add('is-open'); if (wide()) requestAnimationFrame(() => c.scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'})); }
-  const n = reader.querySelector('#note'); if (n) n.addEventListener('input', () => { st.notes[id] = n.value; save(); });
+  const n = reader.querySelector('#note'); if (n) { n.addEventListener('input', () => noteInput(id, n.value)); n.addEventListener('blur', () => { if (noteT[id]) commitNote(id); }); }
   if (!keep) { const f = reader.querySelector('[data-act=close]'); f && f.focus({preventScroll:true}); }
   bindDrag();
 }
@@ -1024,12 +1118,12 @@ function act(a, id){
   else if (a === 'more'){ if (toggle('more', id)) toast('Noted: more like this' + (it && it.topic ? ' (' + topicLabel(it.topic) + ')' : '')); }
   save(); refresh();
 }
-function refresh(){
+function refresh(keepReader){
   const y = scrollY, rs = reader.scrollTop, cs = [...document.querySelectorAll('.col-b')].map(c => c.scrollTop), cx = document.querySelector('.cols') ? document.querySelector('.cols').scrollLeft : 0;
   render(); scrollTo(0, y);
   document.querySelectorAll('.col-b').forEach((c, i) => { c.scrollTop = cs[i] || 0; });
   const cl = document.querySelector('.cols'); if (cl) cl.scrollLeft = cx;
-  if (reader.classList.contains('show') && st.open) { openReader(st.open, true); reader.scrollTop = rs; }
+  if (!keepReader && reader.classList.contains('show') && st.open) { openReader(st.open, true); reader.scrollTop = rs; }
   if (peek.classList.contains('show') && peek.dataset.id) openPeek(peek.dataset.id);
   if (pop.classList.contains('show') && popId) { const c = document.querySelector(`.card[data-id="${CSS.escape(popId)}"]`); if (c) showPop(c); else hidePop(); }
 }
@@ -1096,7 +1190,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('submit', e => {
   if (e.target.id === 'tokform'){ e.preventDefault(); const v = $('tok').value.trim(); if (!v) return;
-    sync.token = v; sync.bad = false; try { localStorage.setItem(TKEY, v); } catch (x) {} refreshSync(); updateSyncBadge(); flush(); toast('Token saved on this device'); return; }
+    sync.token = v; sync.bad = false; try { localStorage.setItem(TKEY, v); } catch (x) {} refreshSync(); updateSyncBadge(); flush(); pullNotes(); toast('Token saved on this device'); return; }
   if (e.target.id !== 'steer') return; e.preventDefault();
   const v = $('steer-in').value.trim(); if (!v) return;
   const m = v.match(/^(more|less|fewer|no more)\s+(?:of\s+)?(.+)$/i), g2 = v.match(/getting into\s+(.+)$/i);

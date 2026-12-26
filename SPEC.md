@@ -20,11 +20,11 @@ app/
   SPEC.md              this file
   config/              profile.example.yaml, sources.example.yaml, personas.yaml
   examples/            sample data.json + sample profile (synthetic/public) so the site renders immediately
-  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, cache/
+  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, notes.jsonl, notes/, cache/
   pipeline/            python package: fetch, enrich, triage, judge, cards, build, discover, import_follows
   site/
     public/            static site: index.html (reader), start/ (onboarding), logos/, data.json (generated; examples copy by default)
-    worker/            optional Cloudflare Worker for /api (feedback + profile sync); static-only works without it
+    worker/            optional Cloudflare Worker for /api (feedback, notes, profile sync); static-only works without it
   onboarding/serve.py  local onboarding server (writes me/profile.yaml as the user answers)
   wrangler.jsonc
   scripts/             run_daily.sh, deploy.sh, schedule (launchd/cron/GitHub Action examples)
@@ -35,6 +35,7 @@ app/
 ```yaml
 version: 1
 persona: researcher            # id from config/personas.yaml
+notes: {export_dir: me/notes/} # optional: where `pipeline notes` writes Markdown (any folder, e.g. an Obsidian vault)
 per_day: 5                     # total picks shown in Today
 sections:                      # user's categories; each becomes a column/colour in the reader
   - id: papers
@@ -100,12 +101,29 @@ Optional fields the reader uses when present: `sample` (true shows the "this is 
 
 ## Contract 4: feedback events (written by the reader, read by the pipeline)
 
-`{ts, item_id, action: open|read|save|skip|more|peek|steer, eid, note?, said?, change?}`, one JSON object per line.
+`{ts, item_id, action: open|read|save|skip|more|peek|steer|note, eid, note?, said?, change?}`, one JSON object per line.
 - `eid` is a random id the reader gives each event; the Worker and `pipeline sync`/`feedback` deduplicate on it (events without one fall back to `(ts, item_id, action)`).
 - `note` is free text. `note: "undo"` on a toggle action reverses an earlier one.
+- `note` events carry the reader's note on an item in `note` (the whole current text, up to 20,000 characters). The reader sends one after each edit (about 1.5 s after typing stops) and keeps at most one unsent `note` event per item, replacing older ones. A `note` event with no `note` means the note was deleted. `pipeline feedback` counts a current note as a strong positive for triage.
 - `steer` events have `item_id: null`, `said` (what the person typed), `change` (the proposed change the reader showed), and `note` (= `change`). `pipeline feedback` appends them to the profile's `steer_log` as `{date, said, change, status: "pending"}` for the agent to apply.
 - **Static mode:** the events stay in localStorage, and the reader has a "Sync" link that copies them as JSONL for the agent to paste into `me/feedback.jsonl` (or `python -m pipeline feedback --paste FILE`).
 - **Worker mode:** the reader POSTs `{events:[…]}` to `/api/events` with `Authorization: Bearer <DR_TOKEN>` (token stored in localStorage). `GET /api/events?since=<ISO or epoch ms>` returns `{events, count, until}`, or JSONL with `?format=jsonl` (then `until` is in the `X-Until` header). The Worker adds `received_at`. `pipeline sync` stores `until` in `me/cache/sync.json` and sends it back as `since` on the next pull.
+
+## Notes
+
+The reader's item pane has a Note box. A note is saved in localStorage as you type, and then:
+
+- **Worker mode:** about 1.5 s after typing stops, it is `PUT` to `/api/notes/<item_id>` as `{text, title, headline, url, source, section, updated}` (an empty `text` deletes it; `DELETE /api/notes/<item_id>` does too). `GET /api/notes` returns `{notes:[…], count}`. All routes need `DR_TOKEN`, and notes live in KV under `note:<item_id>`. On load, and whenever the tab comes back into view, the reader merges `GET /api/notes` with its local copies (the newer `updated` wins; a synced note that is gone from the server was deleted on another device). So notes follow you between devices. The status under the box says "Saved" once the server has the note, and "Saved on this device only" otherwise.
+- **Both modes:** each edit is also a Contract 4 `note` event, so static mode carries notes in the Sync JSONL.
+- Cards and rows with a note show a small pencil mark, and the Backlog has a **Notes** group that lists every noted item.
+
+In the pipeline, `pipeline sync` writes the Worker's notes to `me/notes.jsonl` (latest per item). `pipeline notes` exports every current note, from `me/notes.jsonl` plus `note` events in `me/feedback.jsonl` (newest wins), as Markdown to the profile's `notes.export_dir` (default `me/notes/`; any folder, such as an Obsidian vault):
+
+- one file per item, `<slug of headline or title>.md` (with `-<id>` added if the name is taken);
+- YAML frontmatter `title, original_title?, url, source, authors, date, section, topic, score, noted, tags: [daily-reads]`;
+- a body with the note text, then the item's summary under `## Summary`.
+
+Files edited outside the app are never overwritten. `me/cache/notes_index.json` keeps a hash of the body last written for each item, and if the body on disk differs, the export writes `<name> (daily-reads).md` instead and logs it. A note deleted in the reader removes its file only if the body is unchanged. `scripts/run_daily.sh` runs `notes` right after `sync`.
 
 ## Daily run
 

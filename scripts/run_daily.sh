@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Daily run: pull feedback, run the pipeline, deploy. Safe to call from launchd, cron or CI.
+# Daily run: pull feedback and notes, export notes, run the pipeline, deploy. Safe to call from launchd, cron or CI.
 #
 #   scripts/run_daily.sh               fetch -> ... -> build, then scripts/deploy.sh if DEPLOY=1 (default)
 #   DEPLOY=0 scripts/run_daily.sh      build only (self-hosting: serve site/public however you like)
@@ -32,6 +32,7 @@ ARGS=()
 [[ "${NO_LLM:-0}" == "1" ]] && ARGS+=(--no-llm)
 
 "$PY" -m pipeline sync || echo "sync failed (continuing)"
+"$PY" -m pipeline notes || echo "notes export failed (continuing)"
 "$PY" -m pipeline run --days "${DAYS:-14}" ${ARGS[@]+"${ARGS[@]}"}
 
 if [[ "${DEPLOY:-1}" == "1" && -x scripts/deploy.sh ]]; then

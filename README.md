@@ -66,8 +66,18 @@ api` plus `ANTHROPIC_API_KEY`) costs about the same. Spend is logged in `me/cach
 **No model at all.** `python -m pipeline run --no-llm` (or no `claude` CLI and no API key) still works.
 It ranks with TF-IDF and the outside signals, and it uses feed summaries. The page is rougher but useful.
 
-Each daily run (`scripts/run_daily.sh`) does `sync` (pulls feedback from the site), then `run`, then
-`deploy`.
+Each daily run (`scripts/run_daily.sh`) does `sync` (pulls feedback and notes from the site), then `notes`,
+then `run`, then `deploy`.
+
+**Where your notes go.** Notes you type in the reader's item pane are saved in the browser as you type.
+With the Worker they also go to your site's `/api/notes` (behind your `DR_TOKEN`), so they show up on every
+device you've given the token. Each daily run pulls them into `me/notes.jsonl`, counts each one as a strong
+"more like this", and exports each as a Markdown file with frontmatter (title, link, source, authors, date,
+score, `tags: [daily-reads]`) and the item's summary. The files go to `me/notes/`, or to any folder you set as
+`notes: {export_dir: ~/path/to/your/Obsidian/vault/Reads}` in `me/profile.yaml`. Run
+`python -m pipeline notes` to export now. If you edit an exported file, the export won't overwrite it; it
+writes a `… (daily-reads).md` copy next to it instead. Without the Worker, notes leave the browser with the
+reader's Sync link, like the rest of your feedback.
 
 ## Onboarding and "Tune it"
 
@@ -174,10 +184,10 @@ AGENTS.md            what your coding agent follows ("set this up for me")
 SPEC.md              data contracts between pipeline, reader and onboarding
 config/              personas.yaml, profile.example.yaml, sources.example.yaml
 examples/data.json   public sample page
-pipeline/            python -m pipeline (fetch, enrich, triage, judge, cards, build, discover, import_follows, sync, feedback)
+pipeline/            python -m pipeline (fetch, enrich, triage, judge, cards, build, discover, import_follows, sync, feedback, notes)
 onboarding/serve.py  local onboarding server (writes me/)
 site/public/         the reader (index.html), onboarding (start/), palette.css, logos/, data.json
-site/worker/         optional Cloudflare Worker for /api (feedback events, profile sync)
+site/worker/         optional Cloudflare Worker for /api (feedback events, notes, profile sync)
 scripts/             run_daily.sh, deploy.sh, launchd/cron/GitHub Action examples
 docs/                self-hosting guide, screenshots
 me/                  (gitignored) everything personal

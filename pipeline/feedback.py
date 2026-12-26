@@ -4,6 +4,8 @@
   and shown to the triage model as examples.
 - `more` on an item adds its topic to interests.recent; recent entries decay after RECENT_DAYS.
 - `steer` notes are appended to steer_log with status "pending", for the user's agent to apply.
+- a reader note on an item (`note` events, plus me/notes.jsonl from `pipeline sync`) is a strong
+  positive signal: writing about something means it was worth your time. Deleted notes don't count.
 
 Reads static-mode pastes too: paste the reader's "Sync" JSONL into me/feedback.jsonl (or pass --paste FILE).
 """
@@ -18,6 +20,7 @@ from .config import load_profile
 
 RECENT_DAYS = 21
 LIKE = {"save": 2, "more": 3, "read": 1}
+NOTE = 4          # added once per item with a current note
 SKIP = {"skip": 1}
 
 
@@ -84,6 +87,13 @@ def fold(paste: str | None = None):
             continue
         a = e.get("action")
         score[i] = score.get(i, 0) + LIKE.get(a, 0) - 3 * SKIP.get(a, 0)
+        if i in items and i not in keep:
+            keep[i] = {"title": items[i]["title"], "summary": items[i].get("summary", "")}
+    from .notes import collect
+    for i, n in collect().items():
+        score[i] = score.get(i, 0) + NOTE
+        if i not in items and n.get("title"):   # noted item no longer in items.jsonl: the note carries its title
+            items[i] = {"title": n.get("headline") or n["title"], "summary": ""}
         if i in items and i not in keep:
             keep[i] = {"title": items[i]["title"], "summary": items[i].get("summary", "")}
     write_json(Ctx.file("feedback-items.json"), keep)
