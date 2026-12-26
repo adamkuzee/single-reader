@@ -143,6 +143,11 @@ notes: {export_dir: ~/Documents/Obsidian/Vault/Reads}   # absolute, ~, or relati
 Then run `.venv/bin/python -m pipeline notes` once to check. Files they edit are never overwritten (a
 `… (daily-reads).md` copy is written instead).
 
+**Saved links:** tell the person they can save any page to their Backlog from other tabs or their phone:
+Tune → "Save links from anywhere" has a bookmarklet for desktop, the iPhone Shortcut and the Android
+install step (details in `README.md`). They arrive through `pipeline sync` in `me/links.jsonl`, and the daily
+run turns them into Backlog items.
+
 **Elsewhere:** follow `docs/self-hosting.md` (GitHub Pages, Netlify, any static host, or just
 `python -m http.server` in `site/public`). Without the worker, feedback stays in the browser and the person
 uses the reader's "Copy events" button; paste what they give you with

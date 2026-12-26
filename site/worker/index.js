@@ -10,16 +10,22 @@
 //   GET  /api/notes                  auth. Every stored note: {notes:[{item_id, text, title, url, source, section, updated}], count}.
 //   PUT  /api/notes/<item_id>        auth. Body {text, title, headline?, url, source, section, updated}. Empty text deletes the note.
 //   DELETE /api/notes/<item_id>      auth. Delete the note.
+//   GET  /api/links                  auth. Saved links, newest first: {links:[{id, url, title, note, section, added, updated}], count}.
+//   PUT  /api/links                  auth. Body {url, title?, note?, section?, added?}. Upserts the link whose id is
+//                                    the hash of the normalised URL; fields left out keep their stored value,
+//                                    "" or null clears them. Returns {ok, created, link}.
+//   DELETE /api/links?id=<id>        auth. Remove a saved link (or ?url=<url>).
 //
 // Auth: "Authorization: Bearer <DR_TOKEN>" (or "X-DR-Token: <DR_TOKEN>"). Set it with
 // `wrangler secret put DR_TOKEN`. With no DR_TOKEN set, every route except /api/health is refused.
 //
 // Storage: KV binding DR_KV (required for /api). If a D1 binding DB is present, events go to D1
-// instead (table created on first use); the profile and notes always live in KV (one key per note).
+// instead (table created on first use); the profile, notes (one key each) and saved links (one "links" key) always live in KV.
 // Everything that isn't /api/* is answered by the static assets and never reaches this code.
 
 const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note']);
 const MAX_NOTE = 20000;
+const MAX_LINKS = 2000;
 const MAX_BODY = 256 * 1024;
 const MAX_EVENTS = 1000;
 const VERSION = 1;
@@ -54,12 +60,13 @@ async function route(request, env, url) {
   }
 
   const noteM = path.match(/^\/api\/notes(?:\/([^/]+))?$/);
-  if (path !== '/api/events' && path !== '/api/profile' && !noteM) return json({ error: 'not found' }, 404);
+  if (path !== '/api/events' && path !== '/api/profile' && path !== '/api/links' && !noteM) return json({ error: 'not found' }, 404);
   if (!env.DR_TOKEN) return json({ error: 'DR_TOKEN is not set on this worker. Run: wrangler secret put DR_TOKEN' }, 503);
   if (!(await authorized(request, env.DR_TOKEN))) return json({ error: 'unauthorized' }, 401);
   if (!env.DR_KV && !(path === '/api/events' && env.DB)) return json({ error: 'no storage bound: add the DR_KV namespace in wrangler.jsonc' }, 503);
 
   if (noteM) return notes(request, env, noteM[1]);
+  if (path === '/api/links') return links(request, env, url);
 
   if (path === '/api/events') {
     if (m === 'POST') return postEvents(request, env);
@@ -131,6 +138,74 @@ async function notes(request, env, rawId) {
     updated: isNaN(t) ? new Date().toISOString() : new Date(t).toISOString(), received_at: new Date().toISOString() };
   await env.DR_KV.put(key, JSON.stringify(note));
   return json({ ok: true, note });
+}
+
+/* ---------- saved links ---------- */
+
+// Tracking-only query parameters; same list as TRACKING in pipeline/common.py.
+const TRACKING = new Set(['fbclid', 'gclid', 'dclid', 'gbraid', 'wbraid', 'msclkid', 'mc_cid', 'mc_eid', 'igshid', 'igsh',
+  '_hsenc', '_hsmi', 'mkt_tok', 'yclid', 'ref', 'ref_src', 'ref_url', 'source', 'si', 'triedredirect']);
+// The URL a link is keyed on: https, lowercase host without www., no default port, fragment, tracking
+// parameters or trailing slash, other parameters sorted, arXiv abs/pdf/html -> arxiv.org/abs/<id>.
+// Mirrors norm_url() in pipeline/common.py. Returns null for anything that isn't an http(s) URL.
+function normUrl(raw) {
+  let u = String(raw || '').trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(u)) u = 'https://' + u;
+  let p;
+  try { p = new URL(u); } catch { return null; }
+  if (!/^https?:$/.test(p.protocol) || !p.hostname) return null;
+  const host = p.hostname.toLowerCase().replace(/^www\./, '');
+  const port = p.port && p.port !== '80' && p.port !== '443' ? ':' + p.port : '';
+  const path = p.pathname.replace(/\/+$/, '');
+  const ax = host === 'arxiv.org' && path.match(/^\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$/);
+  if (ax) return 'https://arxiv.org/abs/' + ax[1];
+  const tracking = pair => { let k = pair.split('=')[0]; try { k = decodeURIComponent(k.replace(/\+/g, ' ')); } catch {} k = k.toLowerCase(); return k.startsWith('utm_') || TRACKING.has(k); };
+  const keep = p.search.slice(1).split('&').filter(x => x && !tracking(x)).sort();
+  return `https://${host}${port}${path}` + (keep.length ? '?' + keep.join('&') : '');
+}
+async function linkId(norm) {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(norm)));
+  return [...d].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+}
+
+const LINK_ID = /^[0-9a-f]{12}$/;
+// All links live in one KV document ("links": {id: link}). KV list() can lag a write by up to a minute,
+// so one key per link would make a link saved on the phone vanish from the reader for a while.
+async function links(request, env, url) {
+  const m = request.method;
+  const all = (await env.DR_KV.get('links', 'json')) || {};
+  if (m === 'GET') {
+    const out = Object.values(all).filter(v => v && v.id && v.url).sort((a, b) => String(b.added).localeCompare(String(a.added)));
+    return json({ links: out, count: out.length });
+  }
+  if (m === 'DELETE') {
+    let id = url.searchParams.get('id') || '';
+    if (!id && url.searchParams.get('url')) { const n = normUrl(url.searchParams.get('url')); if (n) id = await linkId(n); }
+    if (!LINK_ID.test(id)) return json({ error: 'give ?id=<12 hex characters> or ?url=' }, 400);
+    if (all[id]) { delete all[id]; await env.DR_KV.put('links', JSON.stringify(all)); }
+    return json({ ok: true, deleted: id });
+  }
+  if (m !== 'PUT' && m !== 'POST') return methodNotAllowed('GET, PUT, DELETE');
+  const body = await readBody(request);
+  if (body === null) return json({ error: `body over ${MAX_BODY} bytes` }, 413);
+  let b;
+  try { b = JSON.parse(body || '{}'); } catch { return json({ error: 'body must be JSON {url, title?, note?, section?, added?}' }, 400); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'body must be a JSON object' }, 400);
+  const norm = normUrl(b.url);
+  if (!norm || String(b.url).length > 4000) return json({ error: 'url must be an http(s) URL' }, 400);
+  const id = await linkId(norm), old = all[id];
+  if (!old && Object.keys(all).length >= MAX_LINKS) return json({ error: `at most ${MAX_LINKS} saved links` }, 413);
+  if (typeof b.note === 'string' && b.note.length > MAX_NOTE) return json({ error: `note over ${MAX_NOTE} characters` }, 413);
+  const now = new Date().toISOString();
+  const str = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+  const set = (k, n) => (k in b ? str(b[k], n) : old ? old[k] ?? null : null);
+  const t = Date.parse(b.added), given = String(b.url).trim();
+  const link = { id, url: old ? old.url : /^https?:\/\//i.test(given) ? given : 'https://' + given, title: set('title', 500), note: set('note', MAX_NOTE),
+    section: set('section', 64), added: old ? old.added : isNaN(t) ? now : new Date(t).toISOString(), updated: now };
+  if (link.section && !/^[\w-]{1,64}$/.test(link.section)) return json({ error: 'section must be a section id' }, 400);
+  all[id] = link;
+  await env.DR_KV.put('links', JSON.stringify(all));
+  return json({ ok: true, created: !old, link });
 }
 
 /* ---------- events ---------- */

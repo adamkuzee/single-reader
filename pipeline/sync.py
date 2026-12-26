@@ -1,5 +1,7 @@
 """sync: pull feedback events from the Worker's /api/events (Contract 4) into me/feedback.jsonl,
-and the reader's notes from /api/notes into me/notes.jsonl (latest per item; `pipeline notes` exports them).
+the reader's notes from /api/notes into me/notes.jsonl (latest per item; `pipeline notes` exports them), and
+saved links from /api/links into me/links.jsonl (the server's list replaces the file; `pipeline run` turns
+them into Backlog items).
 
 Configure with profile `sync: {url: https://<your-site>, token_env: DAILY_READS_TOKEN}` or the env vars
 DAILY_READS_URL and DAILY_READS_TOKEN (DR_TOKEN, or the me/dr_token file deploy.sh writes, also work).
@@ -15,6 +17,7 @@ import os
 from .common import Ctx, get, log, read_json, write_json
 from .config import load_profile
 from .feedback import merge_events
+from .links import store_pulled as store_links
 from .notes import store_pulled
 
 
@@ -53,4 +56,12 @@ def main(a):
         log(f"sync: {store_pulled(notes)} notes from the Worker -> me/notes.jsonl")
     except Exception as ex:  # an older Worker without /api/notes: keep the events, say so
         log(f"sync: notes not pulled ({str(ex)[:160]})")
+    try:
+        r = get(f"{base}/api/links", timeout=30, headers={"Authorization": f"Bearer {token}"} if token else {})
+        d = r.json()
+        if not isinstance(d, dict) or not isinstance(d.get("links"), list):
+            raise ValueError("no links list in the reply")
+        log(f"sync: {store_links(d['links'])} saved links from the Worker -> me/links.jsonl")
+    except Exception as ex:  # an older Worker without /api/links: keep me/links.jsonl as it is
+        log(f"sync: links not pulled ({str(ex)[:160]})")
     return 0

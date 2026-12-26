@@ -5,7 +5,7 @@ import datetime as dt
 import re
 import shutil
 
-from . import backlog as backlog_mod, logos, marks
+from . import backlog as backlog_mod, links as links_mod, logos, marks
 from .common import SITE_PUBLIC, Ctx, age_days, log, read_json, read_jsonl, slug, write_json
 from .describe import affiliation, byline, signals
 from .picks import FRESH_DAYS
@@ -35,7 +35,7 @@ def card_item(it, card, j, today_ids, logo_rel) -> dict:
     }
 
 
-def build(items, prof, judged, today, cards, tops, out=None, stats=None, remote_logos=False, sample=False):
+def build(items, prof, judged, today, cards, tops, out=None, stats=None, remote_logos=False, sample=False, links=None):
     out = out or SITE_PUBLIC / "data.json"
     by_id = {it["id"]: it for it in items}
     names = {by_id[i]["source"] for i in cards if i in by_id}
@@ -94,7 +94,8 @@ def build(items, prof, judged, today, cards, tops, out=None, stats=None, remote_
                      for s in prof["sections"]],
         "topics": {k: {"label": v["label"], "glyph": v.get("glyph", "craft")} for k, v in tops.items()},
         "items": rows,
-        "backlog": {"lists": blists, "classics": cl},
+        "backlog": {"lists": blists, "classics": cl,
+                    "links": links if links is not None else ([] if sample else links_mod.build_rows(prof=prof))},
         "stats": {"scanned": len(all_items), "new_week": sum(1 for x in all_items if (x.get("date") or "") >= week),
                   "shortlisted": len(judged), **(stats or {})},
         "profile": {"persona": prof.get("persona"), "per_day": prof.get("per_day"), "fresh_min": prof.get("fresh_min"),
@@ -110,6 +111,7 @@ def build(items, prof, judged, today, cards, tops, out=None, stats=None, remote_
         if src.exists():
             shutil.copy2(src, ldir / fn)
     log(f"build: {len(rows)} items ({len(today)} today), {len(cl)} classics, {len(blists)} lists, "
+        f"{len(data['backlog']['links'])} saved links, "
         f"{len(used)} logos -> {out}")
     return data
 

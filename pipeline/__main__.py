@@ -6,10 +6,11 @@
   triage          TF-IDF prefilter + cheap-model fit scores -> me/triage.json
   judge           stronger model scores the shortlist, picks Today -> me/judge.json
   cards           headline / summary / why for shown items -> me/cache/cards.json
+  links           saved links (me/links.jsonl): look up pages, guess sections, write cards
   build           site/public/data.json (+ logos)
   discover        verify candidate URLs into me/sources.yaml, or --suggest from the starter set
   import_follows  Substack public profile, OPML, X handles or following.js -> sources
-  sync            pull feedback from the Worker /api/events, notes from /api/notes
+  sync            pull feedback from the Worker /api/events, notes from /api/notes, links from /api/links
   feedback        fold me/feedback.jsonl into the profile and triage examples
   notes           export reader notes as Markdown to notes.export_dir (default me/notes/)
   tasks           onboarding: list open agent tasks (me/agent_tasks.jsonl)
@@ -29,7 +30,7 @@ from .common import Ctx, log
 
 
 def cmd_run(a):
-    from . import backlog, build, cards, enrich, feedback, fetch, judge, triage
+    from . import backlog, build, cards, enrich, feedback, fetch, judge, links, triage
     from .config import load_profile
     from .llm import Runner
     t0 = time.time()
@@ -45,11 +46,12 @@ def cmd_run(a):
     enrich.deep(items, prof, set(sl))
     judged, today = judge.run(items, prof, runner, tri, sl)
     cs, tops = cards.run(items, prof, runner, judged, today, per_section=a.per_section)
+    saved = links.run(prof, runner, tops)
     out = Path(a.out) if a.out else None
     build.build(items, prof, judged, today, cs, tops, out=out,
                 stats={"model_usd": round(sum(c["usd"] for c in runner.calls), 4),
                        "runner": runner.runner if runner.enabled else "none"},
-                remote_logos=a.remote_logos, sample=a.sample)
+                remote_logos=a.remote_logos, sample=a.sample, links=[] if a.sample else saved)
     log(runner.summary() if runner.enabled else "no model used (--no-llm or runner unavailable)")
     log(f"done in {time.time() - t0:.0f}s")
     return 0
@@ -76,7 +78,7 @@ def main(argv=None):
     f.add_argument("--only", help="only sources whose name contains this")
     f.add_argument("--no-backlog", action="store_true")
     r.add_argument("--skip-fetch", action="store_true")
-    for s in (r, t := p("triage"), j := p("judge"), c := p("cards")):
+    for s in (r, t := p("triage"), j := p("judge"), c := p("cards"), p("links")):
         s.add_argument("--no-llm", action="store_true", help="heuristic fallback, no model calls")
     for s in (r, t):
         s.add_argument("--top", type=int, default=200, help="items sent to the cheap model")
@@ -134,10 +136,11 @@ def main(argv=None):
     Ctx.verbose = not a.quiet
     Ctx.me.mkdir(parents=True, exist_ok=True)
 
-    from . import agent, build, cards, discover, enrich, feedback, fetch, import_follows, judge, notes, sync, triage
+    from . import agent, build, cards, discover, enrich, feedback, fetch, import_follows, judge, links, notes, sync, triage
     table = {"tasks": agent.tasks_main, "status": agent.status_main, "run": cmd_run, "fetch": fetch.main, "enrich": enrich.main, "triage": triage.main, "judge": judge.main,
              "cards": cards.main, "build": build.main, "discover": discover.main,
-             "import_follows": import_follows.main, "sync": sync.main, "feedback": feedback.main, "notes": notes.main}
+             "import_follows": import_follows.main, "sync": sync.main, "feedback": feedback.main, "notes": notes.main,
+             "links": links.main}
     return table[a.cmd](a) or 0
 
 

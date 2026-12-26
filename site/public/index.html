@@ -9,6 +9,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="palette.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#262626">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <style>
 *{box-sizing:border-box;min-width:0}
 :root{color-scheme:dark; /* grey theme by default; <html data-theme=light> for the light one */
@@ -374,6 +378,26 @@ html[data-mode=ph] .pmini{width:20px;height:20px;border-radius:6px;font-size:10p
 html[data-mode=ph] .secs{grid-template-columns:repeat(2,minmax(0,1fr))}
 .prog-l .sl{font-size:14px}
 
+/* saved links (Backlog > Saved) and the Tune page's "Save links from anywhere" */
+.lk{display:flex;align-items:center;gap:2px;background:var(--bg);border-radius:14px;box-shadow:inset 0 0 0 1px var(--line);padding:0 2px 0 10px;flex:none}
+.lk .li{border-top:0;flex:1;text-decoration:none;min-height:56px}
+.lk .logo{width:32px;height:32px}
+.lk .logo img{object-fit:contain;padding:5px}
+.lk .logo .mono{font-size:12px}
+.lk .tt{font-weight:600}
+.lk small{display:flex!important;flex-wrap:wrap;align-items:center;gap:2px 6px}
+.lsec{font-size:12px;padding:0 8px;font-weight:600;color:var(--ink);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 45%,var(--line))}
+.lsec.guess{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 22%,var(--line));color:var(--ink2)}
+.lk .ib{width:40px;height:40px}
+.addl{display:flex;gap:8px;margin:0 0 10px}
+.addl input{flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font-size:16px;background:var(--bg)}
+.addl .btn{flex:none;padding:0 14px}
+.clip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 24px}
+.clip .lbl{margin-top:4px}
+.clip p{margin:0 0 6px}
+.btn.bm{cursor:grab;border-style:dashed}
+html[data-mode=ph] .clip{grid-template-columns:1fr}
+
 /* Grey look: neutral surfaces and headings; section colour stays on outlines, bars, chips, rings, icons. */
 .col-t h2,.col-t .n,.psec-h h2,.psec-h .n,.sec-h b,.sec-n{color:var(--ink)}
 .col,.psec,.solo{border-color:color-mix(in srgb,var(--c) 28%,var(--line))}
@@ -509,7 +533,7 @@ const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) &
 const KEY = 'daily-reads:state:v1', EKEY = 'daily-reads:events:v1', TKEY = 'daily-reads:token';
 const BK = 'backlog';
 let D, SECS = [], SC = {}, TOP = {}, items = [], classics = [], picks = [], byId = {}, REF = Date.now();
-let st = {view:'main', filt:{}, read:{}, saved:{}, skip:{}, more:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
+let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) st = {...st, ...s}; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 /* notes: {id: {text, updated (ISO), synced, title, headline, url, source, section}}; older versions kept a plain string */
@@ -550,13 +574,13 @@ async function detectWorker(){
     const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
     const r = await fetch('/api/health', {signal:ctl.signal, cache:'no-store'}); clearTimeout(t);
     const j = r.ok && /json/.test(r.headers.get('content-type') || '') ? await r.json() : null;
-    if (j && j.service === 'daily-reads') { sync.mode = 'worker'; sync.health = j; flush(); pullNotes(); }
+    if (j && j.service === 'daily-reads') { sync.mode = 'worker'; sync.health = j; flush(); pullNotes(); pullLinks(); }
   } catch (e) {}
   updateSyncBadge(); if (st.view === 'tune') refreshSync();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { Object.keys(noteT).forEach(id => commitNote(id, true)); flush(true); }
-  else pullNotes();
+  else { pullNotes(); pullLinks(); }
 });
 
 /* ---------- notes: saved here, on the worker (/api/notes) when there is one, and sent as `note` events ---------- */
@@ -634,6 +658,70 @@ function noteStHTML(id){
 }
 function setNoteSt(id, s){ noteSt[id] = s; const el = st.open === id && reader.querySelector('#note-st'); if (el) el.innerHTML = noteStHTML(id); }
 const noteMark = id => noteOf(id) ? `<span class="nm" title="You wrote a note">${g('note')}</span>` : '';
+
+/* ---------- saved links: /api/links on the worker, merged with the daily run's enriched copies (data.json backlog.links) ---------- */
+const LKEY = 'daily-reads:links:v1';
+let srvLinks = null;   // the worker's list once fetched (cached here, so links show before the next pull)
+try { srvLinks = JSON.parse(localStorage.getItem(LKEY) || 'null'); } catch (e) {}
+const saveLinks = () => { try { localStorage.setItem(LKEY, JSON.stringify(srvLinks)); } catch (e) {} };
+const linkHost = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+/* The worker's list says which links exist and holds your section and note; the daily run adds a better title and
+   a summary, matched by id. Without the worker (or before the first pull) the daily run's list is used. */
+function linkList(){
+  const enr = {}; (((D && D.backlog) || {}).links || []).forEach(l => { if (l && l.id) enr[l.id] = l; });
+  const base = Array.isArray(srvLinks) ? srvLinks : Object.values(enr);
+  return base.filter(l => l && l.id && safeUrl(l.url) && !st.lhide[l.id]).map(l => { const e = enr[l.id] || {};
+    const section = l.section || e.section || '';
+    return {id:l.id, url:safeUrl(l.url), title:e.headline || e.title || l.title || linkHost(l.url), summary:e.summary || '', source:e.source || linkHost(l.url),
+      section, guessed:!!section && (l === e ? !!e.section_guessed : !l.section), note:l.note || '', added:l.added || e.added || '', raw:l}; })
+    .sort((a, b) => String(b.added).localeCompare(String(a.added)));
+}
+let lpulling = false;
+async function pullLinks(){
+  if (!canSyncNotes() || lpulling) return;
+  lpulling = true;
+  try {
+    const r = await fetch('/api/links', {headers:noteAuth(), cache:'no-store'});
+    if (r.status === 401 || r.status === 403) { sync.bad = true; updateSyncBadge(); return; }
+    if (!r.ok) return;   // an older worker without /api/links
+    const j = await r.json(); if (!Array.isArray(j.links)) return;
+    const before = JSON.stringify(srvLinks); srvLinks = j.links; saveLinks();
+    if (D && JSON.stringify(srvLinks) !== before) refresh();
+  } catch (e) {} finally { lpulling = false; }
+}
+async function putLink(body){
+  const r = await fetch('/api/links', {method:'PUT', headers:{'content-type':'application/json', ...noteAuth()}, body:JSON.stringify(body)});
+  if (r.status === 401 || r.status === 403) { sync.bad = true; updateSyncBadge(); throw new Error('Sync token rejected'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.link) throw new Error(j.error || "Couldn't save the link");
+  srvLinks = [j.link, ...(srvLinks || []).filter(l => l.id !== j.link.id)]; saveLinks();
+  return j;
+}
+async function addLink(v){
+  v = v.trim(); if (!v) return;
+  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+  if (!safeUrl(v) || !linkHost(v).includes('.')) { toast("That doesn't look like a link"); return; }
+  if (!canSyncNotes()) { openSync(); toast('Connect sync first: saved links live on your site'); return; }
+  try { const j = await putLink({url:v, added:new Date().toISOString()}); st.grp.saved = true; save(); refresh(); toast(j.created ? 'Saved to Backlog' : 'Already saved'); }
+  catch (e) { toast(e.message); }
+}
+async function removeLink(id){
+  const l = linkList().find(x => x.id === id); if (!l) return;
+  if (!canSyncNotes()) { st.lhide[id] = true; save(); refresh(); toast('Hidden on this device', () => { delete st.lhide[id]; save(); refresh(); }); return; }
+  const keep = srvLinks; srvLinks = (srvLinks || []).filter(x => x.id !== id); saveLinks(); refresh();
+  try {
+    const r = await fetch('/api/links?id=' + encodeURIComponent(id), {method:'DELETE', headers:noteAuth()});
+    if (!r.ok) throw new Error();
+    const {url, title, note, section, added} = l.raw;
+    toast('Removed from saved', () => putLink({url, title, note, section, added}).then(() => refresh(), e => toast(e.message)));
+  } catch (e) { srvLinks = keep; saveLinks(); refresh(); toast("Couldn't remove it. Try again"); }
+}
+const shortDay = s => { const t = Date.parse(s); return isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', {day:'numeric', month:'short'}); };
+const linkRow = l => { const k = l.section && SC[sid(l.section)] ? sid(l.section) : null, h = linkHost(l.url);
+  return `<div class="lk"><a class="li" href="${esc(l.url)}" target="_blank" rel="noopener" data-act="lopen" data-lid="${esc(l.id)}" title="${esc(l.summary || l.url)}">
+    <span class="logo"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64" alt="" loading="lazy" decoding="async" data-mono="${esc(l.source || h)}"></span>
+    <span><span class="tt">${esc(l.title)}</span><small>${k ? `<span class="tag lsec${l.guessed ? ' guess' : ''}" style="${sv(k)}"${l.guessed ? ' title="Picked by the daily run"' : ''}>${esc(secShort(k))}</span>` : ''}<span>${esc([l.source, shortDay(l.added) ? 'saved ' + shortDay(l.added) : ''].filter(Boolean).join(' · '))}</span></small>${l.note ? `<span class="nx">${esc(l.note)}</span>` : ''}</span></a>
+    <button class="ib" type="button" data-act="unlink" data-lid="${esc(l.id)}" aria-label="Remove ${esc(l.title)} from saved">${g('x')}</button></div>`; };
 
 /* ---------- data ---------- */
 const sid = s => { let k = String(s || 'other').toLowerCase().replace(/[^a-z0-9_-]+/g, '-'); if (k === 'today' || k === BK) k = 'sec-' + k; return k; };
@@ -745,7 +833,8 @@ const notedList = () => Object.entries(st.notes).filter(([, n]) => n && n.text).
 const listsLeft = () => lists().reduce((s, l) => s + l.items.length - listDone(l), 0);
 const listsAll = () => lists().reduce((s, l) => s + l.items.length, 0);
 const listsDoneN = () => lists().reduce((s, l) => s + listDone(l), 0);
-const backlogCount = () => listsLeft() + unread(classics) + savedList().filter(i => !st.read[i.id]).length;
+const savedN = () => savedList().length + linkList().length;
+const backlogCount = () => listsLeft() + unread(classics) + savedList().filter(i => !st.read[i.id]).length + linkList().length;
 const secCount = k => k === BK ? backlogCount() : secItems(k).length;
 const weekCount = k => secItems(k).filter(i => i.week).length;
 const topicCounts = k => { const all = secItems(k); return Object.keys(TOP).map(t => [t, all.filter(i => i.topic === t).length]).filter(x => x[1]); };
@@ -786,7 +875,10 @@ function backlogBody(one){
     const inner = L.items.map((x,i) => { const d = ldone(L, x, i); return `<button class="li${d?' done':''}" type="button" data-li="${esc(lkey(L, x, i))}" data-ld="${d?1:0}" aria-pressed="${d}"><span class="box">${d?g('check'):''}</span><span><span class="tt">${esc(x.title)}</span><small>${esc([Array.isArray(x.authors) ? x.authors.join(', ') : x.authors, x.year].filter(Boolean).join(' · ') || 'No details')}</small></span></button>`; }).join('');
     return panel('list:' + (L.id || L.name), false, listIcon(L), esc(L.name || 'Reading list'), `${esc(L.source ? L.source + ' · ' : '')}${done} of ${L.items.length} done`, inner, `<div class="bar"><i style="width:${L.items.length ? Math.round(done/L.items.length*100) : 0}%"></i></div>`);
   }).join('');
-  const saved = panel('saved', svl.length > 0, icoBox('book'), 'Saved', `${svl.length} item${svl.length===1?'':'s'}`, svl.length ? `<div class="cg">${svl.map(one).join('')}</div>` : '<p class="empty">Bookmark any card to keep it here.</p>');
+  const lkl = linkList(), nS = svl.length + lkl.length;
+  const merged = [...svl.map(i => [st.savedAt[i.id] || '', one(i)]), ...lkl.map(l => [l.added, linkRow(l)])].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+  const addForm = `<form class="addl" id="addlink"><input id="addlink-in" type="text" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="Add a link" aria-label="Add a link to your backlog"><button class="btn" type="submit">${g('plus')}Add</button></form>`;
+  const saved = panel('saved', nS > 0, icoBox('book'), 'Saved', `${nS} item${nS===1?'':'s'}`, addForm + (nS ? `<div class="cg">${merged.map(x => x[1]).join('')}</div>` : '<p class="empty">Bookmark any card, or save a link from anywhere (see Tune), to keep it here.</p>'));
   const nl = notedList();
   const noteRow = ([id, n]) => { const m = noteMeta(id), u = safeUrl(m.url), tag = u ? 'a' : 'div';
     return `<${tag} class="li"${u ? ` href="${esc(u)}" target="_blank" rel="noopener"` : ''}><span class="box">${g('note')}</span><span><span class="tt">${esc(m.headline || m.title || 'Untitled')}</span><small>${esc([m.source, 'noted ' + String(n.updated || '').slice(0, 10)].filter(Boolean).join(' · '))}</small><span class="nx">${esc(n.text)}</span></span></${tag}>`; };
@@ -825,7 +917,7 @@ function secTiles(act){
   const tile = k => {
     if (k === BK) {
       const la = listsAll(), ld = listsDoneN(), W = writers();
-      const L1 = lists(), foot = [la ? `${L1.length === 1 ? (L1[0].source || 'List') : 'Lists'} ${ld}/${la}` : '', classics.length ? `${classics.length} classics` : '', `${savedList().length} saved`].filter(Boolean).join(' · ');
+      const L1 = lists(), foot = [la ? `${L1.length === 1 ? (L1[0].source || 'List') : 'Lists'} ${ld}/${la}` : '', classics.length ? `${classics.length} classics` : '', `${savedN()} saved`].filter(Boolean).join(' · ');
       return `<button class="sec" type="button" ${act}="${k}" style="${sv(k)}"><span class="sec-h"><b>Backlog</b><span class="sec-n">${backlogCount()}<small> to go</small></span></span>
         <span class="bar"><i style="width:${la ? Math.round(ld/la*100) : 0}%"></i></span>
         <span class="stack">${W.map(([s,l]) => miniMark(l.find(i => i.mark && i.mark.logo) || l[0])).join('')}</span>
@@ -857,7 +949,7 @@ const banner = () => !D.sample || st.hideBanner === (D.generated_at || 'x') ? ''
 
 /* ---------- laptop ---------- */
 const colHead = k => `<div class="col-h"><div class="col-t"><h2>${esc(secName(k))}</h2><span class="n">${secCount(k)}</span></div>
-    <div class="col-s"><span>${k === BK ? [listsAll() ? `${listsDoneN()}/${listsAll()} list` : '', `${savedList().length} saved`, `${classics.length} classics`].filter(Boolean).join(' · ') : `${secItems(k).filter(i => i.today).length} today · ${weekCount(k)} this week`}</span></div>
+    <div class="col-s"><span>${k === BK ? [listsAll() ? `${listsDoneN()}/${listsAll()} list` : '', `${savedN()} saved`, `${classics.length} classics`].filter(Boolean).join(' · ') : `${secItems(k).filter(i => i.today).length} today · ${weekCount(k)} this week`}</span></div>
     ${mixBar(k)}${filterSel(k)}</div>`;
 function lapMain(){
   if (st.tab !== 'today' && SC[st.tab]) {
@@ -938,6 +1030,18 @@ function syncPanel(){
        : `<p class="note">Nothing to sync.${sync.last ? ` Last synced ${esc(new Date(sync.last).toLocaleString('en-GB', {dateStyle:'medium', timeStyle:'short'}))}.` : ''}</p>`}`;
   return `<section class="syncp" id="syncp"><h2>${g('sync')}Sync feedback ${status}</h2>${body}</section>`;
 }
+function clipPanel(){
+  const page = new URL('save/', location.href.split('#')[0].split('?')[0]).href;
+  const bm = `javascript:(function(){var s=${JSON.stringify(page)}+'?url='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title);var w=window.open(s,'single-reader-save','width=440,height=680');if(!w)location.href=s;})();`;
+  return `<section class="syncp" id="clipp"><h2>${g('link')}Save links from anywhere</h2>
+    <p class="sub">Send any page to Backlog &rarr; Saved, with a section and a note if you like. Each browser needs the sync token above once.</p>
+    <div class="clip">
+      <div><div class="lbl">Desktop</div><p><a class="btn bm" href="${esc(bm)}" data-act="bm" title="Drag me to your bookmarks bar">${g('book')}Save to Single Reader</a></p><p class="note">Drag it to your bookmarks bar, then click it on any page.</p></div>
+      <div><div class="lbl">iPhone</div><p class="note">Shortcuts app: <b>+</b> &rarr; <b>Receive URLs from Share Sheet</b> &rarr; <b>URL Encode</b> it &rarr; <b>Open URLs</b>: <code>${esc(page)}?url=</code> then the encoded URL (<button class="sl" type="button" data-act="copysave">copy</button>). Or <button class="sl" type="button" data-act="copybm">copy the bookmarklet</button> into a Safari bookmark's address.</p></div>
+      <div><div class="lbl">Android</div><p class="note">Chrome menu &rarr; <b>Add to Home screen</b> (Install). Single Reader then shows up when you share a page.</p></div>
+    </div>
+    <p class="note">Or open the <a href="save/">save page</a> and paste a link. Step-by-step: README, “Save links from anywhere”.</p></section>`;
+}
 const refreshSync = () => { const s = $('syncp'); if (s) s.outerHTML = syncPanel(); };
 function tune(){
   const L = allLog();
@@ -955,6 +1059,7 @@ function tune(){
       <p class="note">Applying sends this to the next daily run. Nothing on this page changes until then.</p></div>` : ''}
   </form>
   ${syncPanel()}
+  ${clipPanel()}
   <div class="tcols"><div>
     <h2>Changes</h2>
     ${L.length ? `<ul class="log">${L.slice().reverse().map(l => { const undone = l.status === 'undone'; const pend = !l.srv && !undone;
@@ -1126,7 +1231,7 @@ function toast(msg, undo){
 $('toast-u').addEventListener('click', () => { if (undoFn) undoFn(); $('toast').classList.remove('show'); });
 
 /* ---------- actions ---------- */
-function toggle(kind, id){ st[kind][id] = !st[kind][id]; const action = kind === 'saved' ? 'save' : kind; st[kind][id] ? emit(action, id) : retract(action, id); return st[kind][id]; }
+function toggle(kind, id){ st[kind][id] = !st[kind][id]; if (kind === 'saved') { if (st.saved[id]) st.savedAt[id] = new Date().toISOString(); else delete st.savedAt[id]; } const action = kind === 'saved' ? 'save' : kind; st[kind][id] ? emit(action, id) : retract(action, id); return st[kind][id]; }
 function act(a, id){
   const it = byId[id];
   if (a === 'save'){ toast(toggle('saved', id) ? 'Saved to Backlog' : 'Removed from saved'); }
@@ -1191,6 +1296,11 @@ document.addEventListener('click', e => {
     toast('Sent to the next daily run', () => { entry.status = 'undone'; const i = events.findIndex(x => x.eid === entry.eid); if (i >= 0) { events.splice(i, 1); saveEvents(); } else emit('steer', null, 'Undo: ' + change, {said:'undo', change:'Undo: ' + change}); updateSyncBadge(); save(); render(); }); return;
   }
   if (a === 'reader'){ openReader(t.dataset.id); return; }
+  if (a === 'lopen'){ emit('open', t.dataset.lid, 'link'); return; }   // the link itself opens in a new tab
+  if (a === 'unlink'){ e.preventDefault(); removeLink(t.dataset.lid); return; }
+  if (a === 'bm'){ e.preventDefault(); toast('Drag this button to your bookmarks bar'); return; }
+  if (a === 'copybm' || a === 'copysave'){ const b = document.querySelector('#clipp .bm'), page = new URL('save/', location.href.split('#')[0].split('?')[0]).href;
+    copyText(a === 'copybm' ? b.getAttribute('href') : page + '?url=').then(ok => toast(ok ? 'Copied' : 'Copy failed')); return; }
   if (a){
     const c = t.closest('.card,.row');
     const id = t.dataset.id || (c ? c.dataset.id : reader.contains(t) ? st.open : peek.contains(t) ? peek.dataset.id : null);
@@ -1208,7 +1318,8 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('submit', e => {
   if (e.target.id === 'tokform'){ e.preventDefault(); const v = $('tok').value.trim(); if (!v) return;
-    sync.token = v; sync.bad = false; try { localStorage.setItem(TKEY, v); } catch (x) {} refreshSync(); updateSyncBadge(); flush(); pullNotes(); toast('Token saved on this device'); return; }
+    sync.token = v; sync.bad = false; try { localStorage.setItem(TKEY, v); } catch (x) {} refreshSync(); updateSyncBadge(); flush(); pullNotes(); pullLinks(); toast('Token saved on this device'); return; }
+  if (e.target.id === 'addlink'){ e.preventDefault(); addLink($('addlink-in').value); return; }
   if (e.target.id !== 'steer') return; e.preventDefault();
   const v = $('steer-in').value.trim(); if (!v) return;
   const m = v.match(/^(more|less|fewer|no more)\s+(?:of\s+)?(.+)$/i), g2 = v.match(/getting into\s+(.+)$/i);

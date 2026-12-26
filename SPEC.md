@@ -20,11 +20,11 @@ app/
   SPEC.md              this file
   config/              profile.example.yaml, sources.example.yaml, personas.yaml
   examples/            sample data.json + sample profile (synthetic/public) so the site renders immediately
-  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, notes.jsonl, notes/, cache/
+  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, notes.jsonl, links.jsonl, notes/, cache/
   pipeline/            python package: fetch, enrich, triage, judge, cards, build, discover, import_follows
   site/
-    public/            static site: index.html (reader), start/ (onboarding), logos/, data.json (generated; examples copy by default)
-    worker/            optional Cloudflare Worker for /api (feedback, notes, profile sync); static-only works without it
+    public/            static site: index.html (reader), save/ (save a link), start/ (onboarding), manifest.webmanifest, icons/, logos/, data.json (generated; examples copy by default)
+    worker/            optional Cloudflare Worker for /api (feedback, notes, saved links, profile sync); static-only works without it
   onboarding/serve.py  local onboarding server (writes me/profile.yaml as the user answers)
   wrangler.jsonc
   scripts/             run_daily.sh, deploy.sh, schedule (launchd/cron/GitHub Action examples)
@@ -86,7 +86,9 @@ Groups of `{name, url, type, section, note}`. Types: `rss | atom | rss1 | arxiv_
     "today": true, "fresh": true, "backlog": false, "special": null
   }],
   "backlog": {"lists": [{"id": "…", "name": "…", "source": "Zotero", "items": [{"title": "…", "authors": "…", "year": "…", "url": "…"}], "done": 0}],
-              "classics": [{"…item fields…": "", "writer": "…"}]},
+              "classics": [{"…item fields…": "", "writer": "…"}],
+              "links": [{"id": "…", "url": "…", "title": "…", "headline": "…", "summary": "…", "source": "…", "section": "papers",
+                         "section_guessed": true, "note": "…", "added": "ISO time", "type": "post", "kind": "…", "minutes": 8}]},
   "stats": {"scanned": 1230, "new_week": 38},
   "steer_log": [{"date": "2026-12-20", "said": "more on compute", "change": "More: compute supply chains · a bit · for 6 weeks, then ask", "status": "applied"}],
   "profile": {"persona": "researcher", "per_day": 5, "fresh_min": 2,
@@ -124,6 +126,39 @@ In the pipeline, `pipeline sync` writes the Worker's notes to `me/notes.jsonl` (
 - a body with the note text, then the item's summary under `## Summary`.
 
 Files edited outside the app are never overwritten. `me/cache/notes_index.json` keeps a hash of the body last written for each item, and if the body on disk differs, the export writes `<name> (daily-reads).md` instead and logs it. A note deleted in the reader removes its file only if the body is unchanged. `scripts/run_daily.sh` runs `notes` right after `sync`.
+
+## Saved links
+
+Links saved from outside the reader: the bookmarklet, the Android share target (`manifest.webmanifest` →
+`share_target`), an Apple Shortcut, the reader's "Add a link" box, or the save page directly.
+
+- **Save page** `site/public/save/` (served at `/save/`): reads `?url=&title=&text=`; a URL inside `text` or
+  `title` also counts (Android share targets often send it there), and the rest of `text` becomes the title
+  if there is none. With the token in localStorage (`daily-reads:token`, the reader's key) it saves at once and
+  shows "Saved to backlog", then a one-tap section picker (`data.json` `sections`) and a note; each change is
+  PUT again. Without a token it asks for one; without `url` it shows a paste box.
+- **Worker** (all routes need `DR_TOKEN`; one KV key `links` holding `{id: link}`, so a save shows up in the next GET; at most 2,000 links):
+  - `PUT /api/links` `{url, title?, note?, section?, added?}` upserts. `id` = first 12 hex of SHA-1 of the
+    normalised URL: `https://`, lowercase host without `www.`, no default port, fragment, trailing slash or
+    tracking parameters (`utm_*`, `fbclid`, `gclid`, `ref`, `si`, `source`, … see `TRACKING`), the other
+    parameters sorted as written; arXiv `abs|pdf|html` links become `arxiv.org/abs/<id>`. Fields left out
+    keep their stored value, `""`/`null` clears them, `added` is kept from the first save, `section` must be a
+    section id. Returns `{ok, created, link}`. `normUrl` in the worker and `norm_url` in `pipeline/common.py`
+    must agree (tests carry shared vectors).
+  - `GET /api/links` → `{links: [{id, url, title, note, section, added, updated}], count}`, newest `added` first.
+  - `DELETE /api/links?id=<id>` (or `?url=`) removes one.
+- **Reader:** fetches `/api/links` on load and when the tab comes back into view (cached in
+  `daily-reads:links:v1`), and merges it with `data.json` `backlog.links` by `id`: the worker's list decides
+  which links exist and holds your section and note; the daily run's copy gives the title (headline, else
+  page title) and summary. Without the worker it shows `backlog.links`. Saved links sit in Backlog → Saved
+  with bookmarked cards, newest first, and count toward the Backlog and "N saved" counts. Opening one opens
+  the URL in a new tab (and records an `open` event with the link id).
+- **Pipeline:** `pipeline sync` writes the worker's list to `me/links.jsonl` (replacing it, so removals carry
+  over): `{id, url, title?, note?, section?, added, updated}` per line. `pipeline run` (and `pipeline links`)
+  looks each new link up once (page meta tags; arXiv API; OpenAlex for `doi.org` links), guesses a section
+  when none was picked (triage model with `prompts/links.md`, TF-IDF fallback), writes a card with the cards
+  prompt inside the budget, caches all of it in `me/cache/links.json`, and `build` writes `backlog.links`.
+  `pipeline feedback` counts every saved link as a strong positive (like a note).
 
 ## Daily run
 

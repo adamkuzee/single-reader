@@ -83,6 +83,40 @@ def item_id(url: str, title: str = "") -> str:
     return hashlib.sha1((url or title or "").encode()).hexdigest()[:12]
 
 
+# Query parameters that only track where a click came from. Same list as site/worker/index.js.
+TRACKING = {"fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "igshid", "igsh",
+            "_hsenc", "_hsmi", "mkt_tok", "yclid", "ref", "ref_src", "ref_url", "source", "si", "triedredirect"}
+
+
+def norm_url(url: str) -> str:
+    """The form of a URL that saved links are keyed on, so the same page saved twice is one link.
+    https, lowercase host without www., no default port, fragment, tracking parameters or trailing slash;
+    remaining parameters sorted; arXiv abs/pdf/html links become arxiv.org/abs/<id>. Matches normUrl() in
+    site/worker/index.js (which gets the same %-encoding from the browser's URL parser)."""
+    import urllib.parse as up
+    u = (url or "").strip()
+    if not re.match(r"^[a-z][a-z0-9+.-]*://", u, re.I):
+        u = "https://" + u
+    p = up.urlsplit(u)
+    host = (p.hostname or "").lower().removeprefix("www.")
+    port = p.port if p.port not in (None, 80, 443) else None
+    path = up.quote(p.path or "", safe="!$%&'()*+,-./:;=@[]^_|~").rstrip("/")
+    m = re.match(r"^/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?$", path) if host == "arxiv.org" else None
+    if m:
+        return f"https://arxiv.org/abs/{m.group(1)}"
+    q = up.quote(p.query or "", safe="!$%&()*+,-./:;=?@[]^_`{|}~")
+    def tracking(pair):
+        k = up.unquote_plus(pair.split("=", 1)[0]).lower()
+        return k.startswith("utm_") or k in TRACKING
+    keep = sorted(x for x in q.split("&") if x and not tracking(x))
+    return f"https://{host}{':' + str(port) if port else ''}{path}" + ("?" + "&".join(keep) if keep else "")
+
+
+def link_id(url: str) -> str:
+    """Id of a saved link: sha1 of norm_url, 12 hex characters (as the Worker computes it)."""
+    return hashlib.sha1(norm_url(url).encode()).hexdigest()[:12]
+
+
 def slug(s: str, n=40) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-")
     return s[:n] or "x"

@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Save to Single Reader</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#262626">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../palette.css">
+<style>
+/* Same theme as the reader (index.html :root and its "Grey look" overrides). */
+*{box-sizing:border-box;min-width:0}
+:root{color-scheme:dark;
+  --bg:light-dark(#ffffff,#262626);
+  --panel:light-dark(#f4f4f2,#2f2f2f);
+  --ink:light-dark(#141414,#ececec);
+  --ink2:light-dark(#4d4d4d,#a9a9a9);
+  --line:light-dark(#e4e4e1,#3b3b3b);
+  --on:light-dark(#ffffff,#1c1c1c);
+}
+:root[data-theme=light]{color-scheme:light}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+svg.g{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1,h2{margin:0}
+.wrap{max-width:520px;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 18px calc(28px + env(safe-area-inset-bottom))}
+.hd{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin-bottom:10px}
+.brand{font-weight:700;font-size:17px;text-decoration:none}
+h1{font-size:28px;line-height:1.15;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
+h1 .ok{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--green-c) 22%,var(--bg));color:var(--green-c);flex:none}
+h1 .ok svg.g{width:20px;height:20px;stroke-width:2.6}
+.sub{color:var(--ink2);margin:6px 0 16px;font-size:15px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);font-weight:550;text-decoration:none;font-size:16px;white-space:nowrap}
+.btn:hover{border-color:var(--ink2)}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.quiet{border-color:transparent;color:var(--ink2);padding:0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input{flex:1 1 220px;min-height:50px;border:1.5px solid var(--line);border-radius:12px;padding:0 14px;font-size:16px;background:var(--bg)}
+.row .btn{flex:none}
+.link{display:flex;gap:12px;align-items:center;background:var(--panel);border-radius:16px;padding:12px 14px;margin:16px 0 4px;text-decoration:none;box-shadow:inset 0 0 0 1px var(--line)}
+.link img,.link .mono{width:36px;height:36px;border-radius:10px;flex:none;background:#fff;object-fit:contain;padding:6px;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+.link .mono{display:grid;place-items:center;padding:0;font-weight:700;font-size:14px;background:light-dark(#2b2b2b,#e8e8e8);color:light-dark(#fff,#111)}
+.link b{display:block;font-weight:600;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.link small{display:block;color:var(--ink2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lbl{font-size:14px;font-weight:600;color:var(--ink2);margin:22px 0 8px;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{--c:var(--ink2);min-height:44px;padding:0 16px;border-radius:999px;border:0;background:var(--bg);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 35%,var(--line));font-weight:550;font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.chip[aria-pressed=true]{background:color-mix(in srgb,var(--c) 20%,var(--bg));box-shadow:inset 0 0 0 2px var(--c)}
+textarea{width:100%;min-height:96px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;background:var(--bg);resize:vertical}
+.st{display:flex;align-items:center;gap:5px;min-height:22px;margin:8px 2px 0;font-size:13px;color:var(--ink2)}
+.st svg.g{width:14px;height:14px;color:var(--green-c)}
+.st button{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;font-size:13px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}
+.acts .pri{flex:1 1 160px}
+.err{border:2px solid color-mix(in srgb,var(--red-c) 45%,var(--line));border-radius:16px;padding:12px 14px;margin:12px 0;font-size:15px}
+.hint{font-size:14px;color:var(--ink2);margin:12px 0 0}
+code{font:13.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--panel);border-radius:6px;padding:1px 5px}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="hd"><a class="brand" href="../">Single Reader</a><a class="btn quiet" href="../#backlog">Backlog</a></header>
+  <section id="view" aria-live="polite"><p class="sub">Loading…</p></section>
+</main>
+<script>
+{
+/* Save a link to the Backlog: /save/?url=…&title=…&text=… (the bookmarklet, an Apple Shortcut, or Android's
+   share sheet, which often puts the URL inside `text`). PUTs to the worker's /api/links with the sync token
+   the reader keeps in localStorage. SPEC: "Saved links". */
+const TKEY = 'daily-reads:token';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const G = {check:'<path d="M5 12.5l4.5 4.5L19 7"/>', out:'<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'};
+const g = k => `<svg class="g" viewBox="0 0 24 24" aria-hidden="true">${G[k]}</svg>`;
+const view = $('view');
+let token = ''; try { token = localStorage.getItem(TKEY) || ''; } catch (e) {}
+
+/* ---------- what was shared ---------- */
+const q = new URLSearchParams(location.search);
+const URL_RX = /https?:\/\/[^\s<>"'\u201c\u201d]+/i;
+const firstUrl = s => { const m = String(s || '').match(URL_RX); return m ? m[0].replace(/[).,;:!?\]]+$/, '') : ''; };
+const asUrl = s => { s = String(s || '').trim(); if (!s) return ''; if (/^https?:\/\//i.test(s)) return s;
+  return /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s) ? 'https://' + s : firstUrl(s); };
+let url = asUrl(q.get('url')) || firstUrl(q.get('text')) || firstUrl(q.get('title'));
+const rest = s => String(s || '').replace(URL_RX, '').replace(/^[\s"'\u201c\u201d\u2013\u2014:-]+|[\s"'\u201c\u201d\u2013\u2014:-]+$/g, '').trim();
+let title = rest(q.get('title')) || rest(q.get('text')).slice(0, 300);
+const host = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+
+/* ---------- sections (as in the reader's data.json) ---------- */
+let SECS = [];
+const isHex = c => /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c || '');
+const PALETTE = ['blue','orange','green','violet','red','teal','amber','pink','indigo','cyan','lime','brown','slate'];
+const CALIAS = {purple:'violet',yellow:'amber',gold:'amber',grey:'slate',gray:'slate',rose:'pink',magenta:'pink',emerald:'green',sky:'cyan',navy:'indigo',olive:'lime',tan:'brown'};
+const muted = c => `color-mix(in oklab,${isHex(c) ? c : `var(--${c}-c)`} 55%,light-dark(#6b6b6b,#808080))`;
+const sectionsP = fetch('../data.json', {cache:'no-cache'}).then(r => r.ok ? r.json() : null).then(d => {
+  const used = new Set();
+  SECS = ((d && d.sections) || []).map(s => { let c = String(s.color || '').toLowerCase().trim(); c = CALIAS[c] || c; if (!isHex(c) && !PALETTE.includes(c)) c = ''; if (c) used.add(c); return {id:s.id, label:s.short || s.label || s.id, color:c}; });
+  SECS.forEach(s => { if (!s.color) { s.color = PALETTE.find(c => !used.has(c)) || 'slate'; used.add(s.color); } });
+}).catch(() => {});
+
+/* ---------- the worker ---------- */
+let link = null, created = false, pending = null, putSeq = 0;
+async function put(body){
+  const r = await fetch('/api/links', {method:'PUT', headers:{'content-type':'application/json', authorization:'Bearer ' + token}, body:JSON.stringify(body)});
+  const j = /json/.test(r.headers.get('content-type') || '') ? await r.json().catch(() => null) : null;
+  if (r.status === 401 || r.status === 403) throw Object.assign(new Error('token'), {kind:'token'});
+  if (!j || r.status === 404 || r.status === 405) throw Object.assign(new Error('noapi'), {kind:'noapi'});
+  if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), {kind:'bad'});
+  return j;
+}
+
+/* ---------- views ---------- */
+const linkCard = (u, t) => { const h = host(u);
+  return `<a class="link" href="${esc(u)}" target="_blank" rel="noopener"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(h)}&sz=64" alt="" onerror="this.outerHTML='<span class=mono>${esc(h.slice(0, 2))}</span>'"><span><b>${esc(t || h || u)}</b><small>${esc(h)}</small></span></a>`; };
+
+function askUrl(msg){
+  view.innerHTML = `<h1>Save a link</h1><p class="sub">Paste any page to keep it in your Backlog.</p>
+    ${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ''}
+    <form class="row" id="urlform"><input id="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="https://…" aria-label="Link to save" required><button class="btn pri" type="submit">Save</button></form>
+    <p class="hint">To save from any page in one tap, use the bookmarklet or share-sheet steps on the reader's Tune page.</p>`;
+  $('url').focus();
+}
+function askToken(msg){
+  view.innerHTML = `<h1>Connect this browser</h1>
+    <p class="sub">Paste your sync token once. It stays in this browser, and the reader on this site uses it too.</p>
+    ${msg ? `<div class="err" role="alert">${esc(msg)}</div>` : ''}
+    ${url ? linkCard(url, title) : ''}
+    <form class="row" id="tokform" style="margin-top:16px"><input id="tok" type="password" autocomplete="off" placeholder="Paste DR_TOKEN" aria-label="Sync token" required><button class="btn pri" type="submit">Save token</button></form>
+    <p class="hint">It's the token from the reader's Tune &rarr; Sync feedback (your agent has it in <code>me/dr_token</code>).</p>`;
+  $('tok').focus();
+}
+function problem(msg){
+  view.innerHTML = `<h1>Not saved yet</h1><div class="err" role="alert">${esc(msg)}</div>${url ? linkCard(url, title) : ''}
+    <div class="acts"><button class="btn pri" type="button" data-act="retry">Try again</button><a class="btn" href="../">Open the reader</a></div>`;
+}
+const stHTML = s => s === 'saving' ? 'Saving…' : s === 'saved' ? `${g('check')}Saved` : s === 'fail' ? 'Couldn\'t save that change · <button type="button" data-act="resend">Retry</button>' : '';
+function setSt(s){ const e = $('st'); if (e) e.innerHTML = stHTML(s); }
+function savedView(){
+  const sec = link.section || '';
+  view.innerHTML = `<h1><span class="ok">${g('check')}</span>${created ? 'Saved to backlog' : 'Already in your backlog'}</h1>
+    ${linkCard(link.url, link.title || title)}
+    ${SECS.length ? `<span class="lbl" id="sec-l">Section (optional)</span>
+    <div class="chips" role="group" aria-labelledby="sec-l">${SECS.map(s => `<button class="chip" type="button" data-sec="${esc(s.id)}" aria-pressed="${s.id === sec}" style="--c:${muted(s.color)}"><i></i>${esc(s.label)}</button>`).join('')}</div>` : ''}
+    <label class="lbl" for="note">Note (optional)</label>
+    <textarea id="note" placeholder="Why you saved it">${esc(link.note || '')}</textarea>
+    <p class="st" id="st" aria-live="polite"></p>
+    <div class="acts"><button class="btn pri" type="button" data-act="done">Done</button><a class="btn" href="../#backlog">Open backlog</a><button class="btn quiet" type="button" data-act="remove">Remove</button></div>
+    <p class="hint">${sec ? '' : 'No section? The daily run picks one for you.'}</p>`;
+  const n = $('note'); let t = null;
+  n.addEventListener('input', () => { clearTimeout(t); setSt('saving'); t = setTimeout(() => change({note:n.value}), 900); });
+  n.addEventListener('blur', () => { if (t) { clearTimeout(t); t = null; change({note:n.value}); } });
+}
+
+async function save(){
+  if (!url) return askUrl();
+  if (!token) return askToken();
+  view.innerHTML = `<h1>Saving…</h1>${linkCard(url, title)}`;
+  try {
+    const j = await put({url, ...(title ? {title} : {}), added:new Date().toISOString()});
+    link = j.link; created = !!j.created;
+    await sectionsP; savedView();
+  } catch (e) {
+    if (e.kind === 'token') { token = ''; return askToken('That token was not accepted. Paste the current one.'); }
+    if (e.kind === 'noapi') return problem("This copy of the site has no server to save to. Saving links needs the site's Cloudflare worker (see README, Save links from anywhere).");
+    if (e.kind === 'bad') return problem(e.message);
+    problem("Couldn't reach the site. Check your connection and try again.");
+  }
+}
+let chain = Promise.resolve();
+function change(fields){   // one PUT at a time, so a section tap and a note edit never race
+  if (!link) return;
+  pending = {...(pending || {}), ...fields}; const seq = ++putSeq; setSt('saving');
+  chain = chain.then(async () => {
+    if (!pending) return;
+    const send = pending; pending = null;
+    try { const j = await put({url:link.url, ...send}); link = {...link, ...j.link}; if (seq === putSeq) setSt('saved'); }
+    catch (e) { pending = {...send, ...(pending || {})}; if (seq === putSeq) setSt('fail'); }
+  });
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-sec],[data-act]'); if (!t) return;
+  if (t.dataset.sec !== undefined) {
+    const on = t.getAttribute('aria-pressed') !== 'true';
+    document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(on && c === t)));
+    const h = document.querySelector('.hint'); if (h) h.textContent = '';
+    change({section:on ? t.dataset.sec : ''}); return;
+  }
+  const a = t.dataset.act;
+  if (a === 'retry') save();
+  if (a === 'resend') change({});
+  if (a === 'done') { window.close(); setTimeout(() => { if (history.length > 1) history.back(); else location.href = '../#backlog'; }, 200); }
+  if (a === 'remove' && link) {
+    try {
+      const r = await fetch('/api/links?id=' + encodeURIComponent(link.id), {method:'DELETE', headers:{authorization:'Bearer ' + token}});
+      if (!r.ok) throw new Error();
+      view.innerHTML = `<h1>Removed</h1><p class="sub">It's no longer in your backlog.</p>${linkCard(link.url, link.title || title)}
+        <div class="acts"><button class="btn pri" type="button" data-act="retry">Save it again</button><a class="btn" href="../">Open the reader</a></div>`;
+      link = null;
+    } catch (x) { const s = $('st'); if (s) s.textContent = "Couldn't remove it. Try again."; }
+  }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if (e.target.id === 'urlform') { const u = asUrl($('url').value); if (!u) return askUrl("That doesn't look like a link."); url = u; title = ''; save(); }
+  if (e.target.id === 'tokform') { const v = $('tok').value.trim(); if (!v) return; token = v; try { localStorage.setItem(TKEY, v); } catch (x) {} save(); }
+});
+save();
+}
+</script>
+</body>
+</html>

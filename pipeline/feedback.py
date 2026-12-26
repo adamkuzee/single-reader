@@ -6,6 +6,7 @@
 - `steer` notes are appended to steer_log with status "pending", for the user's agent to apply.
 - a reader note on an item (`note` events, plus me/notes.jsonl from `pipeline sync`) is a strong
   positive signal: writing about something means it was worth your time. Deleted notes don't count.
+- a link you saved from anywhere (me/links.jsonl, from `pipeline sync`) counts the same way, while it is saved.
 
 Reads static-mode pastes too: paste the reader's "Sync" JSONL into me/feedback.jsonl (or pass --paste FILE).
 """
@@ -21,6 +22,7 @@ from .config import load_profile
 RECENT_DAYS = 21
 LIKE = {"save": 2, "more": 3, "read": 1}
 NOTE = 4          # added once per item with a current note
+LINK = 4          # added once per saved link
 SKIP = {"skip": 1}
 
 
@@ -95,6 +97,12 @@ def fold(paste: str | None = None):
         if i not in items and n.get("title"):   # noted item no longer in items.jsonl: the note carries its title
             items[i] = {"title": n.get("headline") or n["title"], "summary": ""}
         if i in items and i not in keep:
+            keep[i] = {"title": items[i]["title"], "summary": items[i].get("summary", "")}
+    from .links import liked as saved_links
+    for i, ln in saved_links().items():
+        score[i] = score.get(i, 0) + LINK
+        items.setdefault(i, ln)
+        if i not in keep:
             keep[i] = {"title": items[i]["title"], "summary": items[i].get("summary", "")}
     write_json(Ctx.file("feedback-items.json"), keep)
     liked = [dict(id=i, **items[i]) for i, s in sorted(score.items(), key=lambda kv: -kv[1]) if s > 0 and i in items][:40]

@@ -61,6 +61,7 @@ fetch → enrich → triage → judge → cards → build → (deploy)
 | `triage` | A TF-IDF prefilter, then a cheap model scores how well every candidate fits your profile. | Haiku |
 | `judge` | A stronger model scores the shortlist (1–10, relative to the day's batch) and picks Today, keeping per-section quotas and `fresh_min`. | Sonnet |
 | `cards` | Reads the full text for shown items only and writes headline, summary and "why". | Sonnet |
+| `links` | For links you saved from anywhere: looks each page up once, picks a section if you didn't, writes a card. | Haiku, Sonnet |
 | `build` | Writes `site/public/data.json` and copies the logos it needs. | none |
 
 **Cost.** Through your Claude subscription (the `claude -p` CLI, the default), a typical day costs about
@@ -71,7 +72,7 @@ api` plus `ANTHROPIC_API_KEY`) costs about the same. Spend is logged in `me/cach
 **No model at all.** `python -m pipeline run --no-llm` (or no `claude` CLI and no API key) still works.
 It ranks with TF-IDF and the outside signals, and it uses feed summaries. The page is rougher but useful.
 
-Each daily run (`scripts/run_daily.sh`) does `sync` (pulls feedback and notes from the site), then `notes`,
+Each daily run (`scripts/run_daily.sh`) does `sync` (pulls feedback, notes and saved links from the site), then `notes`,
 then `run`, then `deploy`.
 
 **Where your notes go.** Notes you type in the reader's item pane are saved in the browser as you type.
@@ -83,6 +84,38 @@ score, `tags: [daily-reads]`) and the item's summary. The files go to `me/notes/
 `python -m pipeline notes` to export now. If you edit an exported file, the export won't overwrite it; it
 writes a `… (daily-reads).md` copy next to it instead. Without the Worker, notes leave the browser with the
 reader's Sync link, like the rest of your feedback.
+
+## Save links from anywhere
+
+Saw something worth reading somewhere else? Send it to **Backlog → Saved**. It needs the Cloudflare Worker
+(the saved list lives on your site, behind your `DR_TOKEN`), and each browser asks for the token once (the
+same one as Tune → Sync feedback; the reader and the save page share it). Saving takes one tap; the save
+page then offers an optional section and note. The next daily run looks the page up (title, description,
+authors; arXiv and DOI links get the real paper details), picks a section if you didn't (cheap model, or a
+keyword match with `--no-llm`), writes a short card within the budget cap, and treats the save as a strong
+"more like this". The same steps, with your own site address filled in, are on the reader's Tune page.
+
+- **Desktop (any browser):** open Tune, drag **Save to Single Reader** to your bookmarks bar, then click it
+  on any page. A small window opens and saves the page.
+- **Android:** in Chrome, open your site, menu → **Add to Home screen** (or **Install app**). Single Reader
+  then shows up in the share sheet; share any page to it.
+- **iPhone, with a Shortcut** (Safari can't be a share target, but a shortcut can):
+  1. Open the **Shortcuts** app, tap **+**.
+  2. Tap the shortcut's name → **Details** (the ⓘ) → turn on **Show in Share Sheet**. At the top, the
+     shortcut now says **Receive Any input from Share Sheet**; tap **Any** and leave only **URLs** and
+     **Safari web pages** on.
+  3. Add the action **URL Encode** (it encodes *Shortcut Input*).
+  4. Add the action **Text** and type `https://<your-site>/save/?url=`, then insert the **URL Encoded Text**
+     variable right after it (no space).
+  5. Add the action **Open URLs** (it opens the *Text*). Name the shortcut "Save to Single Reader".
+  6. In Safari (or any app), tap **Share** → **Save to Single Reader**. It opens the save page in Safari; the
+     first time, paste your token there.
+- **iPhone, with a bookmark:** on Tune, tap **copy the bookmarklet**. In Safari, bookmark any page, then
+  open Bookmarks → Edit → that bookmark, and replace its address with what you copied. To save a page, open
+  Bookmarks and tap it.
+- **By hand:** paste a link into **Add a link** in Backlog → Saved, or open `https://<your-site>/save/`.
+
+Remove a link with its ✕ (it's gone on every device). Clicking a saved link opens the page itself in a new tab.
 
 ## Onboarding and "Tune it"
 
@@ -191,8 +224,8 @@ config/              personas.yaml, profile.example.yaml, sources.example.yaml
 examples/data.json   public sample page
 pipeline/            python -m pipeline (fetch, enrich, triage, judge, cards, build, discover, import_follows, sync, feedback, notes)
 onboarding/serve.py  local onboarding server (writes me/)
-site/public/         the reader (index.html), onboarding (start/), palette.css, logos/, data.json
-site/worker/         optional Cloudflare Worker for /api (feedback events, notes, profile sync)
+site/public/         the reader (index.html), save page (save/), onboarding (start/), manifest, palette.css, logos/, data.json
+site/worker/         optional Cloudflare Worker for /api (feedback events, notes, saved links, profile sync)
 scripts/             run_daily.sh, deploy.sh, launchd/cron/GitHub Action examples
 docs/                self-hosting guide, screenshots
 me/                  (gitignored) everything personal

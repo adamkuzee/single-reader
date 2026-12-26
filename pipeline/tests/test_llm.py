@@ -12,6 +12,6 @@ def test_extract_json_variants():
 
 
 def test_prompts_render():
-    for name in ("triage", "judge", "cards", "topics"):
+    for name in ("triage", "judge", "cards", "topics", "links"):
         system, user = render(name, profile="P", items="I", today="T", topics="X", interests="Y", glyphs="Z")
         assert system and user and "$profile" not in user and "$items" not in user
