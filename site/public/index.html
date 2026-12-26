@@ -147,10 +147,10 @@ body.docked main{margin-right:var(--rw)}
 .pdash .segs{margin-bottom:6px}
 .prog-l{font-size:14px;color:var(--ink2)}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 10px}
-.tile{--c:var(--x-c);border:0;border-radius:14px;padding:9px 9px 8px;text-align:left;background:var(--c);color:var(--on);display:flex;flex-direction:column;gap:1px;min-height:76px}
+.tile{--c:var(--x-c);border:0;border-radius:14px;padding:9px 9px 8px;text-align:left;background:var(--bg);color:var(--c);box-shadow:inset 0 0 0 1.5px var(--c);display:flex;flex-direction:column;gap:1px;min-height:76px}
 .tile b{font-size:14px;font-weight:600}
 .tile .n{font-size:24px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
-.tile small{font-size:13px;opacity:.88;white-space:nowrap}
+.tile small{font-size:13px;color:var(--ink2);white-space:nowrap}
 .psec{--c:var(--x-c);margin:12px 12px 0;border:2px solid var(--c);border-radius:18px;overflow:hidden;scroll-margin-top:64px}
 .psec-h{width:100%;border:0;background:var(--t);display:flex;align-items:center;gap:10px;padding:10px 12px 10px 14px;min-height:56px;text-align:left}
 .psec-h h2{font-size:18px;color:var(--c)}
@@ -481,9 +481,12 @@ const PALETTE = ['blue','orange','green','violet','red','teal','amber','pink','i
 const CALIAS = {purple:'violet',yellow:'amber',gold:'amber',grey:'slate',gray:'slate',rose:'pink',magenta:'pink',emerald:'green',sky:'cyan',navy:'indigo',olive:'lime',tan:'brown'};
 const isHex = c => /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c || '');
 const cssColor = (c, d) => isHex(c) || /^[a-z]{3,20}$/i.test(c || '') ? c : d;
-const colorVars = c => isHex(c)
-  ? `--x-c:${c};--c:${c};--t:color-mix(in srgb,${c} 18%,var(--bg));--s:color-mix(in srgb,${c} 7%,var(--bg))`
-  : `--x-c:var(--${c}-c);--c:var(--${c}-c);--t:var(--${c}-t);--s:var(--${c}-s)`;
+/* Outline look: white surfaces, colour on outlines and a few small marks, muted toward grey. */
+const colorVars = c => {
+  const b = isHex(c) ? c : `var(--${c}-c)`;
+  const m = `color-mix(in oklab,${b} 72%,var(--ink2))`;
+  return `--x-c:${m};--c:${m};--t:color-mix(in srgb,${b} 5%,var(--bg));--s:var(--bg)`;
+};
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) && !u.startsWith('//') && !u.includes('..')) ? u : '';
 
