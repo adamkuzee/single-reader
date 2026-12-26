@@ -1,4 +1,9 @@
-# daily-reads
+# Single Reader
+
+Check one source for all the content you want to see from across the internet: papers, blogs, Substacks, news,
+YouTube videos and podcasts, with a daily brief and recommendations based on exactly what you're looking for.
+
+(It used to be called daily-reads, and some file, tag and server names still use that.)
 
 A small reading page that gives you a few things worth your time every day: papers, research-org reports,
 Substacks and blogs, and optionally news, YouTube and podcasts. Claude picks them against a taste profile
@@ -23,7 +28,7 @@ plus reading lists you choose.
 
 1. **Clone** the repo and open it in Claude Code (or any coding agent):
    ```bash
-   git clone https://github.com/<you>/daily-reads && cd daily-reads && claude
+   git clone https://github.com/<you>/single-reader && cd single-reader && claude
    ```
 2. **Say:** "Set this up for me." The agent follows [`AGENTS.md`](AGENTS.md). It installs everything,
    starts the onboarding page and gives you a link (`http://127.0.0.1:8765/start/`).

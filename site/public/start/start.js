@@ -421,7 +421,7 @@ function vWelcome() {
     : SERVER.checked ? `<div class="conn"><span class="dot off"></span><div>Not connected to a local server, so nothing leaves this browser. At the end you’ll copy your profile for your agent. To let your agent search while you answer, ask it to run <code>python onboarding/serve.py</code> and open the address it prints.</div></div>` : '';
   const demo = [['blue','Papers',3],['orange','Field',1],['green','Writing',1],['violet','Backlog','∞']];
   return `<section class="hero">
-    <div class="kick" style="${cv('blue')}"><span class="ic">${g('sun')}</span>Daily reads</div>
+    <div class="kick" style="${cv('blue')}"><span class="ic">${g('sun')}</span>Single Reader</div>
     <h1 class="h1">A few things worth reading, every day</h1>
     <p class="lead">Six short questions, about 5 minutes. Skip anything you like; you can change it all later. Your agent looks for sources while you answer, so your first page is ready soon after.</p>
     <div class="tiles" aria-hidden="true">${demo.map(([c, l, n]) => `<div class="tile" style="${cv(c)}"><b>${l}</b><span class="n">${n}</span><small>${n === '∞' ? 'lists' : 'a day'}</small></div>`).join('')}</div>

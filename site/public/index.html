@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Daily reads</title>
+<title>Single Reader</title>
 <meta name="description" content="A daily reading page: a few papers, posts and essays worth your time, picked against your own taste profile, plus your backlog.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -400,7 +400,7 @@ html[data-mode=ph] .secs{grid-template-columns:repeat(2,minmax(0,1fr))}
 <div class="toast" id="toast" role="status"><span id="toast-m"></span><button id="toast-u" type="button">Undo</button></div>
 <script>
 {
-/* Daily reads: the reader. Loads data.json (SPEC Contract 3) and records feedback events (Contract 4).
+/* Single Reader: the reader. Loads data.json (SPEC Contract 3) and records feedback events (Contract 4).
    No build step. Works on any static host; talks to /api when the optional Cloudflare Worker answers. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $ = id => document.getElementById(id);
@@ -812,8 +812,8 @@ const syncBadge = () => {
 };
 const tuneBtn = () => `<span class="hdr-i" id="hdr-i">${syncBadge()}<button class="ib" type="button" data-act="tune" aria-pressed="${st.view==='tune'}" aria-label="Tune and sync">${g('tune')}</button></span>`;
 function updateSyncBadge(){ const h = $('hdr-i'); if (h) h.outerHTML = tuneBtn(); }
-function lapTop(){ return `<span class="brand">Daily reads</span>${tabsHTML()}${tuneBtn()}`; }
-function phTop(){ return `<div class="prow"><span class="brand">Daily reads</span>${tuneBtn()}</div>${tabsHTML()}`; }
+function lapTop(){ return `<span class="brand">Single Reader</span>${tabsHTML()}${tuneBtn()}`; }
+function phTop(){ return `<div class="prow"><span class="brand">Single Reader</span>${tuneBtn()}</div>${tabsHTML()}`; }
 
 /* ---------- section summary tiles ---------- */
 const hostLogo = it => safeImg(it.mark.logo) || (/arxiv/i.test(it.mark.sub || '') ? 'logos/arxiv.png' : /nber/i.test(it.mark.sub || '') ? 'logos/nber.png' : '');
@@ -1277,7 +1277,7 @@ async function boot(){
   } catch (e) { return fail(`Couldn't load ${src}`, 'The request failed before the server answered.'); }
   if (!data || !Array.isArray(data.items)) return fail(`${src} has no items`, 'The file loaded but has no "items" list (see SPEC Contract 3).');
   try { prepare(data); } catch (e) { console.error(e); return fail(`Couldn't read ${src}`, String(e && e.message || e)); }
-  document.title = 'Daily reads · ' + dayLabel();
+  document.title = 'Single Reader · ' + dayLabel();
   if (st.tab !== 'today' && !SC[st.tab]) st.tab = 'today';
   if (st.open && !byId[st.open]) st.open = null;
   render();
