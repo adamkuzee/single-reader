@@ -11,14 +11,14 @@
 <link rel="stylesheet" href="palette.css">
 <style>
 *{box-sizing:border-box;min-width:0}
-:root{color-scheme:light dark;
-  --bg:light-dark(#ffffff,#111111);
-  --panel:light-dark(#f4f4f2,#1b1b1b);
-  --ink:light-dark(#141414,#f3f3f3);
-  --ink2:light-dark(#4d4d4d,#b4b4b4);
-  --line:light-dark(#e4e4e1,#2e2e2e);
-  --pop:light-dark(#ffffff,#1e1e1e);
-  --on:light-dark(#ffffff,#121212);
+:root{color-scheme:dark; /* grey theme by default; <html data-theme=light> for the light one */
+  --bg:light-dark(#ffffff,#262626);
+  --panel:light-dark(#f4f4f2,#2f2f2f);
+  --ink:light-dark(#141414,#ececec);
+  --ink2:light-dark(#4d4d4d,#a9a9a9);
+  --line:light-dark(#e4e4e1,#3b3b3b);
+  --pop:light-dark(#ffffff,#2f2f2f);
+  --on:light-dark(#ffffff,#1c1c1c);
   --chip:light-dark(rgba(255,255,255,.85),rgba(255,255,255,.08));
   --shadow:light-dark(0 12px 40px rgba(0,0,0,.16),0 12px 40px rgba(0,0,0,.6));
   --rw:min(540px,42vw); --hh:64px;
@@ -373,6 +373,15 @@ html[data-mode=ph] .pmini{width:20px;height:20px;border-radius:6px;font-size:10p
 .secs{grid-template-columns:repeat(var(--nt,4),minmax(0,1fr))}
 html[data-mode=ph] .secs{grid-template-columns:repeat(2,minmax(0,1fr))}
 .prog-l .sl{font-size:14px}
+
+/* Grey look: neutral surfaces and headings; section colour stays on outlines, bars, chips, rings, icons. */
+.col-t h2,.col-t .n,.psec-h h2,.psec-h .n,.sec-h b,.sec-n{color:var(--ink)}
+.col,.psec,.solo{border-color:color-mix(in srgb,var(--c) 50%,var(--line))}
+.sec{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 45%,var(--line))}
+.sec:hover{box-shadow:inset 0 0 0 1.5px var(--c)}
+.card,.panel{box-shadow:inset 0 0 0 1px var(--line)}
+.card.is-today{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 75%,var(--line))}
+.tile{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 45%,var(--line));color:var(--ink)}
 </style>
 </head>
 <body>
@@ -484,8 +493,8 @@ const cssColor = (c, d) => isHex(c) || /^[a-z]{3,20}$/i.test(c || '') ? c : d;
 /* Outline look: white surfaces, colour on outlines and a few small marks, muted toward grey. */
 const colorVars = c => {
   const b = isHex(c) ? c : `var(--${c}-c)`;
-  const m = `color-mix(in oklab,${b} 72%,var(--ink2))`;
-  return `--x-c:${m};--c:${m};--t:color-mix(in srgb,${b} 5%,var(--bg));--s:var(--bg)`;
+  const m = `color-mix(in oklab,${b} 82%,var(--ink2))`;
+  return `--x-c:${m};--c:${m};--t:color-mix(in srgb,${b} 3%,var(--bg));--s:var(--bg)`;
 };
 const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '';
 const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) && !u.startsWith('//') && !u.includes('..')) ? u : '';
