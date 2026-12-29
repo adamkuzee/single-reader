@@ -80,6 +80,13 @@ tuning:                          # optional "Tune it" answers (best-worst sets);
   # scores: [{id, title, source, section, type, u, se, n}]    # utility and standard error per item
   # consistency: {repeats: 2, agree: 1.5, rate: 0.75}         # how often repeated sets got the same answer
 
+ratings:                         # the 1-10 scales in the reader's item pane; every rating is kept in me/ratings.jsonl
+  weight: 0.25                   # how much the first scale moves ranking for now: 0 = collect only, 1 = a 10 counts like "More like this"
+  scales:                        # one to three; the first is the overall one
+    - {id: overall, label: Worth my time}
+    - {id: fit, label: On my interests}       # the topic, whatever the quality
+    - {id: quality, label: Well done}         # the piece, whatever the topic
+
 steer_log: []                    # [{date, said, change, status}], appended when you steer the reader
 
 notes: {export_dir: me/notes/}   # `pipeline notes` writes your reader notes here as Markdown (e.g. an Obsidian vault folder)

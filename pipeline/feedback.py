@@ -7,6 +7,10 @@
 - a reader note on an item (`note` events, plus me/notes.jsonl from `pipeline sync`) is a strong
   positive signal: writing about something means it was worth your time. Deleted notes don't count.
 - a link you saved from anywhere (me/links.jsonl, from `pipeline sync`) counts the same way, while it is saved.
+- ratings (`rate` events: one to three 1-10 scales per item) are kept in full in me/ratings.jsonl as
+  preference data. For now they only nudge the examples: the first scale moves an item's score by at most
+  ratings.weight * 3 either way (0.75 at the default weight, less than one "read"), so a rating alone never
+  makes an item a liked or skipped example; it reorders examples and can tip one that is on the edge.
 
 Reads static-mode pastes too: paste the reader's "Sync" JSONL into me/feedback.jsonl (or pass --paste FILE).
 """
@@ -24,6 +28,10 @@ LIKE = {"save": 2, "more": 3, "read": 1}
 NOTE = 4          # added once per item with a current note
 LINK = 4          # added once per saved link
 SKIP = {"skip": 1}
+RATE_WEIGHT = 0.25   # default for profile ratings.weight; 1.0 would make a 10 count like "more" and a 1 like "skip"
+RATE_SCALES = [{"id": "overall", "label": "Worth my time"},
+               {"id": "fit", "label": "On my interests"},
+               {"id": "quality", "label": "Well done"}]
 
 
 def _key(e: dict):
@@ -43,6 +51,72 @@ def merge_events(new: list[dict]) -> int:
     if add:
         write_jsonl(p, have + add)
     return len(add)
+
+
+def rating_scales(prof: dict | None) -> list[dict]:
+    """The profile's ratings.scales (one to three `{id, label}`), or the defaults. The first scale is the
+    overall one: the only one that touches ranking for now."""
+    out = []
+    for x in ((prof or {}).get("ratings") or {}).get("scales") or []:
+        if isinstance(x, str):
+            x = {"id": x}
+        i = str((x or {}).get("id") or "").strip().lower()
+        if i and i.replace("_", "").isalnum() and len(i) <= 24 and i not in [o["id"] for o in out]:
+            out.append({"id": i, "label": str(x.get("label") or i.replace("_", " ").capitalize())[:40]})
+    return out[:3] or [dict(x) for x in RATE_SCALES]
+
+
+def rating_weight(prof: dict | None) -> float:
+    try:
+        return max(0.0, float(((prof or {}).get("ratings") or {}).get("weight", RATE_WEIGHT)))
+    except (TypeError, ValueError):
+        return RATE_WEIGHT
+
+
+def current_ratings(events: list[dict]) -> dict[str, dict]:
+    """Latest `rate` event per item -> {item_id: {ts, scores}}. Each event carries all of the item's current
+    scores, so the newest one wins; one with no valid scores means the rating was cleared."""
+    out: dict[str, dict] = {}
+    for e in sorted((e for e in events if e.get("action") == "rate" and e.get("item_id")), key=lambda e: str(e.get("ts") or "")):
+        sc = {}
+        for k, v in (e.get("scores") or {}).items() if isinstance(e.get("scores"), dict) else []:
+            try:
+                n = int(round(float(v)))
+            except (TypeError, ValueError):
+                continue
+            if 1 <= n <= 10:
+                sc[str(k)] = n
+        if sc:
+            out[e["item_id"]] = {"ts": e.get("ts"), "scores": sc}
+        else:
+            out.pop(e["item_id"], None)
+    return out
+
+
+def store_ratings(ratings: dict[str, dict], details: dict[str, dict] | None = None) -> list[dict]:
+    """Write me/ratings.jsonl: one row per rated item with what the item was and what the judge gave it, so
+    the file can be modelled on its own later. Details are kept from earlier rows once the item rotates out."""
+    p = Ctx.file("ratings.jsonl")
+    old = {r.get("item_id"): r for r in read_jsonl(p)}
+    if not ratings and not old:
+        return []
+    if details is None:
+        from .notes import item_details
+        details = item_details()
+    rows = []
+    for i, r in ratings.items():
+        d, o = details.get(i) or {}, old.get(i) or {}
+        row = {"item_id": i, "rated_at": r["ts"], "scores": r["scores"]}
+        for k, src in (("title", "title"), ("headline", "headline"), ("url", "url"), ("source", "source"),
+                       ("section", "section"), ("topic", "topic"), ("type", "type"), ("date", "date"),
+                       ("judge_score", "score")):
+            v = d.get(src) if d.get(src) not in (None, "") else o.get(k)
+            if v not in (None, ""):
+                row[k] = v
+        rows.append(row)
+    rows.sort(key=lambda r: str(r.get("rated_at") or ""))
+    write_jsonl(p, rows)
+    return rows
 
 
 def tuning_examples(tuning) -> tuple[list[dict], list[dict]]:
@@ -104,11 +178,21 @@ def fold(paste: str | None = None):
         items.setdefault(i, ln)
         if i not in keep:
             keep[i] = {"title": items[i]["title"], "summary": items[i].get("summary", "")}
-    write_json(Ctx.file("feedback-items.json"), keep)
-    liked = [dict(id=i, **items[i]) for i, s in sorted(score.items(), key=lambda kv: -kv[1]) if s > 0 and i in items][:40]
-    skipped = [dict(id=i, **items[i]) for i, s in score.items() if s < 0 and i in items][:40]
     prof_path = Ctx.me / "profile.yaml"
     prof = load_profile()
+    # ratings: saved in full as preference data; only a small nudge to the example scores for now
+    ratings = current_ratings(events)
+    store_ratings(ratings)
+    overall, w = rating_scales(prof)[0]["id"], rating_weight(prof)
+    for i, r in ratings.items():
+        if overall in r["scores"] and w:
+            score[i] = score.get(i, 0) + w * (r["scores"][overall] - 5.5) / 1.5
+        if i in items and i not in keep:
+            keep[i] = {"title": items[i]["title"], "summary": items[i].get("summary", "")}
+    write_json(Ctx.file("feedback-items.json"), keep)
+    # a whole point either way makes an example (every non-rating signal is a whole number)
+    liked = [dict(id=i, **items[i]) for i, s in sorted(score.items(), key=lambda kv: -kv[1]) if s >= 1 and i in items][:40]
+    skipped = [dict(id=i, **items[i]) for i, s in sorted(score.items(), key=lambda kv: kv[1]) if s <= -1 and i in items][:40]
     # "Tune it" answers (best-worst scaling in onboarding) add examples after real feedback
     tl, ts = tuning_examples(prof.get("tuning"))
     have = {x["id"] for x in liked + skipped}
@@ -153,7 +237,7 @@ def fold(paste: str | None = None):
     if changed and prof_path.exists():
         write_yaml(prof_path, prof)
         log("feedback: updated me/profile.yaml (interests.recent / steer_log)")
-    log(f"feedback: {len(events)} events, {len(liked)} liked, {len(skipped)} skipped examples")
+    log(f"feedback: {len(events)} events, {len(liked)} liked, {len(skipped)} skipped examples, {len(ratings)} rated")
 
 
 def main(a):

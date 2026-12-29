@@ -85,6 +85,14 @@ score, `tags: [daily-reads]`) and the item's summary. The files go to `me/notes/
 writes a `… (daily-reads).md` copy next to it instead. Without the Worker, notes leave the browser with the
 reader's Sync link, like the rest of your feedback.
 
+**Ratings.** Each item's pane has up to three 1-10 scales (by default *Worth my time*, *On my interests* and
+*Well done*); rate any or none, and tap a score again to clear it. Every rating is kept in `me/ratings.jsonl`
+with the item's source, section, topic and the judge's own score, so there is data to fit your taste on later.
+For now ratings barely move the picks: `ratings: {weight: 0.25}` in `me/profile.yaml` lets the first scale
+reorder and tip the liked and skipped examples, and a rating by itself never creates one. Set `weight: 0` to
+only collect, raise it towards 1 when you want ratings to count like "More like this" and "Not for me", and
+change the scales with `ratings: {scales: [{id, label}, …]}`.
+
 ## Save links from anywhere
 
 Saw something worth reading somewhere else? Send it to **Backlog → Saved**. It needs the Cloudflare Worker

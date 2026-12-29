@@ -23,7 +23,7 @@
 // instead (table created on first use); the profile, notes (one key each) and saved links (one "links" key) always live in KV.
 // Everything that isn't /api/* is answered by the static assets and never reaches this code.
 
-const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note']);
+const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note', 'rate']);
 const MAX_NOTE = 20000;
 const MAX_LINKS = 2000;
 const MAX_BODY = 256 * 1024;
@@ -289,6 +289,13 @@ function clean(e, received_at) {
   if (e.note !== undefined && e.note !== null && e.note !== '') out.note = str(e.note, e.action === 'note' ? MAX_NOTE : 2000);
   if (e.said !== undefined) out.said = str(e.said, 2000);
   if (e.change !== undefined) out.change = str(e.change, 2000);
+  if (e.action === 'rate') {   // scores: up to three scales, each a whole number 1-10; none left means "cleared"
+    out.scores = {};
+    for (const [k, v] of Object.entries(e.scores && typeof e.scores === 'object' ? e.scores : {}).slice(0, 3)) {
+      const n = Math.round(Number(v));
+      if (/^[a-z0-9_]{1,24}$/.test(k) && n >= 1 && n <= 10) out.scores[k] = n;
+    }
+  }
   out.eid = str(e.eid, 40) || crypto.randomUUID();
   out.received_at = received_at;
   return out;

@@ -20,7 +20,7 @@ app/
   SPEC.md              this file
   config/              profile.example.yaml, sources.example.yaml, personas.yaml
   examples/            sample data.json + sample profile (synthetic/public) so the site renders immediately
-  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, notes.jsonl, links.jsonl, notes/, cache/
+  me/                  (gitignored) profile.yaml, sources.yaml, items.jsonl, feedback.jsonl, ratings.jsonl, notes.jsonl, links.jsonl, notes/, cache/
   pipeline/            python package: fetch, enrich, triage, judge, cards, build, discover, import_follows
   site/
     public/            static site: index.html (reader), save/ (save a link), start/ (onboarding), manifest.webmanifest, icons/, logos/, data.json (generated; examples copy by default)
@@ -60,6 +60,9 @@ fresh_min: 2                   # at least this many Today picks from the last 7 
 impact: support                # uptake is a tie-breaker and resurfacing signal only; discount engagement bait
 budget: {usd_per_day: 0.5, runner: claude-cli}   # claude-cli | api
 tuning: {pairs: []}            # optional preference-capture answers (see onboarding)
+ratings:                       # optional; these are the defaults
+  weight: 0.25                 # how much the first scale moves ranking: 0 = collect only, 1 = a 10 counts like "more", a 1 like "skip"
+  scales: [{id: overall, label: Worth my time}, {id: fit, label: On my interests}, {id: quality, label: Well done}]   # one to three; the first is the overall one
 steer_log: [{date, said, change, status}]
 ```
 
@@ -91,6 +94,7 @@ Groups of `{name, url, type, section, note}`. Types: `rss | atom | rss1 | arxiv_
                          "section_guessed": true, "note": "…", "added": "ISO time", "type": "post", "kind": "…", "minutes": 8}]},
   "stats": {"scanned": 1230, "new_week": 38},
   "steer_log": [{"date": "2026-12-20", "said": "more on compute", "change": "More: compute supply chains · a bit · for 6 weeks, then ask", "status": "applied"}],
+  "ratings": {"scales": [{"id": "overall", "label": "Worth my time"}]},
   "profile": {"persona": "researcher", "per_day": 5, "fresh_min": 2,
               "interests": {"core": ["…"], "recent": ["…"], "occasional": [{"topic": "…", "bar": "exceptional", "max_per_week": 1}], "avoid": ["…"]},
               "steer_log": ["…same as top-level steer_log…"]}
@@ -103,10 +107,11 @@ Optional fields the reader uses when present: `sample` (true shows the "this is 
 
 ## Contract 4: feedback events (written by the reader, read by the pipeline)
 
-`{ts, item_id, action: open|read|save|skip|more|peek|steer|note, eid, note?, said?, change?}`, one JSON object per line.
+`{ts, item_id, action: open|read|save|skip|more|peek|steer|note|rate, eid, note?, said?, change?, scores?}`, one JSON object per line.
 - `eid` is a random id the reader gives each event; the Worker and `pipeline sync`/`feedback` deduplicate on it (events without one fall back to `(ts, item_id, action)`).
 - `note` is free text. `note: "undo"` on a toggle action reverses an earlier one.
 - `note` events carry the reader's note on an item in `note` (the whole current text, up to 20,000 characters). The reader sends one after each edit (about 1.5 s after typing stops) and keeps at most one unsent `note` event per item, replacing older ones. A `note` event with no `note` means the note was deleted. `pipeline feedback` counts a current note as a strong positive for triage.
+- `rate` events carry `scores`: `{scale_id: 1..10}` for the one to three scales in `data.json` `ratings.scales` (the reader falls back to the defaults when that is missing). Each event holds all of the item's current scores, so the newest per item wins, and one with empty `scores` means the rating was cleared. The reader keeps at most one unsent `rate` event per item. `pipeline feedback` writes the current ratings to `me/ratings.jsonl`, one row per item: `{item_id, rated_at, scores, title, headline?, url, source, section, topic?, type?, date, judge_score?}` (details are kept after the item rotates out of `items.jsonl`). Ranking uses only the first scale, and only a little: it adds `ratings.weight × (score − 5.5) / 1.5` to the item's feedback score (at most ±0.75 at the default weight, where `read` is 1 and `skip` is −3), and an item needs a whole point either way to become a liked or skipped example. So a rating alone never makes an example; it orders the examples and can tip one that is on the edge.
 - `steer` events have `item_id: null`, `said` (what the person typed), `change` (the proposed change the reader showed), and `note` (= `change`). `pipeline feedback` appends them to the profile's `steer_log` as `{date, said, change, status: "pending"}` for the agent to apply.
 - **Static mode:** the events stay in localStorage, and the reader has a "Sync" link that copies them as JSONL for the agent to paste into `me/feedback.jsonl` (or `python -m pipeline feedback --paste FILE`).
 - **Worker mode:** the reader POSTs `{events:[…]}` to `/api/events` with `Authorization: Bearer <DR_TOKEN>` (token stored in localStorage). `GET /api/events?since=<ISO or epoch ms>` returns `{events, count, until}`, or JSONL with `?format=jsonl` (then `until` is in the `X-Until` header). The Worker adds `received_at`. `pipeline sync` stores `until` in `me/cache/sync.json` and sends it back as `since` on the next pull.

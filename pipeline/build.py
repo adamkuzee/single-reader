@@ -8,6 +8,7 @@ import shutil
 from . import backlog as backlog_mod, links as links_mod, logos, marks
 from .common import SITE_PUBLIC, Ctx, age_days, log, read_json, read_jsonl, slug, write_json
 from .describe import affiliation, byline, signals
+from .feedback import rating_scales
 from .picks import FRESH_DAYS
 
 
@@ -102,6 +103,7 @@ def build(items, prof, judged, today, cards, tops, out=None, stats=None, remote_
                     "interests": {k: prof["interests"].get(k) for k in ("core", "recent", "occasional", "avoid")},
                     "steer_log": prof.get("steer_log") or []},
         "steer_log": prof.get("steer_log") or [],
+        "ratings": {"scales": rating_scales(prof)},
     }
     write_json(out, data, indent=None)
     ldir = out.parent / "logos"

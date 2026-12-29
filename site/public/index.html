@@ -217,6 +217,17 @@ body.docked main{margin-right:var(--rw)}
 .lbl{font-size:14px;font-weight:600;color:var(--ink2);margin:18px 0 6px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
 textarea{width:100%;min-height:90px;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;font-size:16px;background:var(--bg);resize:vertical}
+.rate{display:grid;gap:10px;margin:0 0 4px}
+.rt{display:grid;grid-template-columns:8.5em 1fr;align-items:center;gap:4px 10px}
+.rt-l{font-size:14px;color:var(--ink2)}
+.rt-l b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.rt-b{display:grid;grid-template-columns:repeat(10,1fr);gap:3px}
+.rt-b button{min-height:36px;padding:0;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink2)}
+.rt-b button:hover{border-color:var(--ink2)}
+.rt-b button.in{background:var(--panel);color:var(--ink)}
+.rt-b button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:650}
+.lbl small{font-weight:400}
+@media (max-width:520px){.rt{grid-template-columns:1fr}}
 .note-st{display:flex;align-items:center;gap:4px;min-height:20px;margin:6px 2px 0!important;font-size:13px;color:var(--ink2)}
 .note-st svg.g{width:14px;height:14px;color:var(--green-c, var(--c))}
 .note-st button{border:0;background:none;padding:0;color:var(--ink);text-decoration:underline;font-size:13px}
@@ -533,7 +544,7 @@ const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) &
 const KEY = 'daily-reads:state:v1', EKEY = 'daily-reads:events:v1', TKEY = 'daily-reads:token';
 const BK = 'backlog';
 let D, SECS = [], SC = {}, TOP = {}, items = [], classics = [], picks = [], byId = {}, REF = Date.now();
-let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
+let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) st = {...st, ...s}; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 /* notes: {id: {text, updated (ISO), synced, title, headline, url, source, section}}; older versions kept a plain string */
@@ -657,6 +668,24 @@ function noteStHTML(id){
   return '';
 }
 function setNoteSt(id, s){ noteSt[id] = s; const el = st.open === id && reader.querySelector('#note-st'); if (el) el.innerHTML = noteStHTML(id); }
+
+/* ---------- ratings: one to three 1-10 scales per item (data.json ratings.scales), sent as `rate` events ---------- */
+const RATE_DEF = [{id:'overall', label:'Worth my time'}, {id:'fit', label:'On my interests'}, {id:'quality', label:'Well done'}];
+const rateScales = () => { const s = ((D && D.ratings && D.ratings.scales) || []).filter(x => x && /^[a-z0-9_]{1,24}$/.test(x.id || '')).slice(0, 3); return s.length ? s : RATE_DEF; };
+function rateHTML(id){ const r = st.rate[id] || {};
+  return rateScales().map(s => `<div class="rt" role="group" aria-label="${esc(s.label || s.id)}, 1 to 10"><span class="rt-l">${esc(s.label || s.id)}${r[s.id] ? ` <b>${r[s.id]}</b>` : ''}</span><span class="rt-b">${
+    Array.from({length:10}, (_, k) => `<button type="button" data-act="rate" data-scale="${esc(s.id)}" data-v="${k+1}" aria-pressed="${r[s.id] === k+1}"${r[s.id] > k+1 ? ' class="in"' : ''}>${k+1}</button>`).join('')}</span></div>`).join(''); }
+/* Each event carries all of the item's current scores, so only the newest unsent one per item is kept. Tapping the current score clears it. */
+function rateSet(id, scale, v){
+  if (!id || !rateScales().some(s => s.id === scale) || !(v >= 1 && v <= 10)) return;
+  const r = {...(st.rate[id] || {})};
+  if (r[scale] === v) delete r[scale]; else r[scale] = v;
+  if (Object.keys(r).length) st.rate[id] = r; else delete st.rate[id];
+  events = events.filter(e => !(e.action === 'rate' && e.item_id === id));
+  emit('rate', id, null, {scores:r}); save();
+  const el = st.open === id && reader.querySelector('#rate');
+  if (el) { el.innerHTML = rateHTML(id); const b = el.querySelector(`[data-scale="${CSS.escape(scale)}"][data-v="${v}"]`); if (b) b.focus({preventScroll:true}); }
+}
 const noteMark = id => noteOf(id) ? `<span class="nm" title="You wrote a note">${g('note')}</span>` : '';
 
 /* ---------- saved links: /api/links on the worker, merged with the daily run's enriched copies (data.json backlog.links) ---------- */
@@ -1173,6 +1202,8 @@ function readerHTML(it){
         <button class="btn" type="button" data-act="more" aria-pressed="${!!st.more[id]}">${g('plus')}More like this</button>
         <button class="btn" type="button" data-act="skip" aria-pressed="${!!st.skip[id]}">${g('no')}Not for me</button>
       </div>
+      <div class="lbl">Rate <small>· 1 to 10, any or none</small></div>
+      <div class="rate" id="rate">${rateHTML(id)}</div>
       <label class="lbl" for="note" style="display:block">Note</label>
       <textarea id="note" placeholder="Only you see this">${esc((st.notes[id] || {}).text || '')}</textarea>
       <p class="note-st" id="note-st" aria-live="polite">${noteStHTML(id)}</p>
@@ -1284,6 +1315,7 @@ document.addEventListener('click', e => {
   if (a === 'flush'){ flush(); return; }
   if (a === 'forget'){ sync.token = ''; try { localStorage.removeItem(TKEY); } catch (x) {} updateSyncBadge(); refreshSync(); return; }
   if (a === 'list'){ return; }
+  if (a === 'rate'){ rateSet(st.open, t.dataset.scale, +t.dataset.v); return; }
   if (a === 'close'){ closeReader(); return; }
   if (a === 'expand'){ setFull(!reader.classList.contains('full')); return; }
   if (a === 'drop'){ proposal = null; render(); return; }
