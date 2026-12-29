@@ -1,6 +1,6 @@
 """feedback: fold me/feedback.jsonl (Contract 4) into the profile and the triage examples.
 
-- liked (save, more, read) and skipped (skip) items -> me/cache/examples.json, used by the triage prefilter
+- liked (save, more, read, zotero: added to your Zotero library from the reader) and skipped (skip) items -> me/cache/examples.json, used by the triage prefilter
   and shown to the triage model as examples.
 - `more` on an item adds its topic to interests.recent; recent entries decay after RECENT_DAYS.
 - `steer` notes are appended to steer_log with status "pending", for the user's agent to apply.
@@ -24,7 +24,7 @@ from .common import Ctx, log, read_json, read_jsonl, write_json, write_jsonl, wr
 from .config import load_profile
 
 RECENT_DAYS = 21
-LIKE = {"save": 2, "more": 3, "read": 1}
+LIKE = {"save": 2, "more": 3, "read": 1, "zotero": 3}
 NOTE = 4          # added once per item with a current note
 LINK = 4          # added once per saved link
 SKIP = {"skip": 1}

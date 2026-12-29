@@ -23,7 +23,7 @@
 // instead (table created on first use); the profile, notes (one key each) and saved links (one "links" key) always live in KV.
 // Everything that isn't /api/* is answered by the static assets and never reaches this code.
 
-const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note', 'rate', 'session']);
+const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note', 'rate', 'session', 'zotero']);
 const MAX_NOTE = 20000;
 const MAX_LINKS = 2000;
 const MAX_BODY = 256 * 1024;
@@ -56,17 +56,18 @@ async function route(request, env, url) {
 
   if (path === '/api/health') {
     if (m !== 'GET' && m !== 'HEAD') return methodNotAllowed('GET');
-    return json({ ok: true, service: 'daily-reads', version: VERSION, storage: { kv: !!env.DR_KV, d1: !!env.DB }, auth: !!env.DR_TOKEN });
+    return json({ ok: true, service: 'daily-reads', version: VERSION, storage: { kv: !!env.DR_KV, d1: !!env.DB }, auth: !!env.DR_TOKEN, zotero: !!env.ZOTERO_API_KEY });
   }
 
   const noteM = path.match(/^\/api\/notes(?:\/([^/]+))?$/);
-  if (path !== '/api/events' && path !== '/api/profile' && path !== '/api/links' && !noteM) return json({ error: 'not found' }, 404);
+  if (path !== '/api/events' && path !== '/api/profile' && path !== '/api/links' && path !== '/api/zotero' && !noteM) return json({ error: 'not found' }, 404);
   if (!env.DR_TOKEN) return json({ error: 'DR_TOKEN is not set on this worker. Run: wrangler secret put DR_TOKEN' }, 503);
   if (!(await authorized(request, env.DR_TOKEN))) return json({ error: 'unauthorized' }, 401);
   if (!env.DR_KV && !(path === '/api/events' && env.DB)) return json({ error: 'no storage bound: add the DR_KV namespace in wrangler.jsonc' }, 503);
 
   if (noteM) return notes(request, env, noteM[1]);
   if (path === '/api/links') return links(request, env, url);
+  if (path === '/api/zotero') return zotero(request, env);
 
   if (path === '/api/events') {
     if (m === 'POST') return postEvents(request, env);
@@ -90,6 +91,61 @@ async function route(request, env, url) {
     return json({ ok: true, updated_at, bytes: body.length });
   }
   return methodNotAllowed('GET, PUT');
+}
+
+/* ---------- Zotero: POST /api/zotero {id, title, url, source, authors, date, type} adds the item to your library ----------
+   Needs the secret ZOTERO_API_KEY (a key with write access, from zotero.org/settings/keys). Optional vars:
+   ZOTERO_USER_ID (looked up from the key when missing) and ZOTERO_COLLECTION (a collection key to file items in).
+   The Zotero item key is remembered in KV under zotero:<id>, so a second tap doesn't add a second copy. */
+
+const ZOTERO = 'https://api.zotero.org';
+const ZTYPES = { paper: ['preprint', 'repository', 'author'], report: ['report', 'institution', 'author'], video: ['videoRecording', 'studio', 'director'],
+  podcast: ['podcast', 'seriesTitle', 'podcaster'] };
+function zoteroDoi(u) {
+  let m;
+  if ((m = /arxiv\.org\/(?:abs|pdf|html)\/(\d{4}\.\d{4,5})/i.exec(u || ''))) return '10.48550/arXiv.' + m[1];
+  if ((m = /nber\.org\/papers\/(w\d+)/i.exec(u || ''))) return '10.3386/' + m[1].toLowerCase();
+  if ((m = /(?:dx\.)?doi\.org\/(10\.\d{4,9}\/[^\s?#]+)/i.exec(u || ''))) return decodeURIComponent(m[1]);
+  return '';
+}
+function zoteroItem(it, collection) {
+  const s = (v, n) => String(v ?? '').trim().slice(0, n);
+  const [itemType, sourceField, creatorType] = ZTYPES[it.type] || ['blogPost', 'blogTitle', 'author'];
+  const names = (Array.isArray(it.authors) ? it.authors : s(it.authors, 2000).split(/\s*(?:,|;|\band\b|&)\s*/))
+    .map(n => s(n, 120)).filter(n => n && !/^et al\.?$/i.test(n)).slice(0, 40);
+  const out = { itemType, title: s(it.title, 500), creators: names.map(name => ({ creatorType, name })), url: s(it.url, 2000),
+    date: /^\d{4}(-\d{2}){0,2}$/.test(s(it.date, 10)) ? s(it.date, 10) : '', [sourceField]: s(it.source, 200), tags: [{ tag: 'single-reader' }] };
+  const doi = zoteroDoi(out.url);
+  if (doi) out.DOI = doi;
+  if (collection) out.collections = [collection];
+  return out;
+}
+async function zotero(request, env) {
+  if (request.method !== 'POST') return methodNotAllowed('POST');
+  if (!env.ZOTERO_API_KEY) return json({ error: 'ZOTERO_API_KEY is not set on this worker. Run: wrangler secret put ZOTERO_API_KEY' }, 501);
+  let it;
+  try { it = JSON.parse(await readBody(request) || ''); } catch { return json({ error: 'body must be JSON' }, 400); }
+  if (!it || typeof it !== 'object' || !NOTE_ID.test(String(it.id || '')) || !String(it.title || '').trim()) return json({ error: 'need id and title' }, 400);
+  if (it.url && !/^https?:\/\//i.test(String(it.url))) return json({ error: 'url must be http(s)' }, 400);
+  const had = await env.DR_KV.get('zotero:' + it.id);
+  if (had) return json({ ok: true, key: had, existing: true });
+  const hdr = { 'Zotero-API-Key': env.ZOTERO_API_KEY, 'Zotero-API-Version': '3', 'content-type': 'application/json' };
+  let user = env.ZOTERO_USER_ID || await env.DR_KV.get('zotero-user');
+  if (!user) {
+    const k = await fetch(ZOTERO + '/keys/current', { headers: hdr });
+    if (!k.ok) return json({ error: 'Zotero did not accept the key', status: k.status }, 502);
+    const kj = await k.json();
+    user = String(kj.userID || '');
+    if (!user) return json({ error: 'Zotero did not say whose key this is' }, 502);
+    if (!(kj.access && kj.access.user && kj.access.user.write)) return json({ error: 'the Zotero key has no write access to your library' }, 502);
+    await env.DR_KV.put('zotero-user', user);
+  }
+  const r = await fetch(`${ZOTERO}/users/${encodeURIComponent(user)}/items`, { method: 'POST', headers: hdr, body: JSON.stringify([zoteroItem(it, env.ZOTERO_COLLECTION)]) });
+  const j = await r.json().catch(() => null);
+  const made = j && j.successful && j.successful['0'];
+  if (!r.ok || !made) return json({ error: 'Zotero refused the item', status: r.status, detail: (j && j.failed && j.failed['0'] && j.failed['0'].message) || null }, 502);
+  await env.DR_KV.put('zotero:' + it.id, made.key);
+  return json({ ok: true, key: made.key, user });
 }
 
 /* ---------- notes ---------- */

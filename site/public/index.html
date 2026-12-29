@@ -559,7 +559,7 @@ const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) &
 const KEY = 'daily-reads:state:v1', EKEY = 'daily-reads:events:v1', TKEY = 'daily-reads:token';
 const BK = 'backlog';
 let D, SECS = [], SC = {}, TOP = {}, items = [], classics = [], picks = [], byId = {}, REF = Date.now();
-let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, sess:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
+let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, sess:{}, zot:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) st = {...st, ...s}; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 /* notes: {id: {text, updated (ISO), synced, title, headline, url, source, section}}; older versions kept a plain string */
@@ -750,6 +750,25 @@ function readingPanel(){
     <tr class="tg"><td>Target</td><td>${T.abstracts ?? ''}</td><td>${T.light ?? ''}</td><td>${T.deep ?? ''}</td><td>${T.hours ?? ''}</td><td></td></tr>
     ${W.map(w => `<tr><td>${esc(wk(w.week))}</td><td>${w.abstracts}</td><td>${w.light}</td><td>${w.deep}</td><td>${(w.minutes / 60).toFixed(1)}</td><td>${pct(w.minutes_papers, w.minutes)} / ${pct(w.minutes_field, w.minutes)}</td></tr>`).join('')}</table>
     <p class="sub">${G.n >= 10 ? `Of ${G.n} items opened at least ${G.min_age_days} days ago: ${pct(G.light, G.n)} skimmed, ${pct(G.deep, G.light)} of those skimmed deeply, ${pct(G.again, G.deep)} of those more than once${G.reference ? ` (${G.reference} with three or more deep skims)` : ''}.` : `Shares that go on to a skim show here once ${10} items are ${G.min_age_days || 28} days old.`}${T.slack_minutes ? ` The target leaves about ${T.slack_minutes} min a week unplanned, for following references.` : ''}</p></section>`;
+}
+
+/* ---------- Zotero: the worker adds the item to your library (POST /api/zotero); shown when the worker has a Zotero key ---------- */
+const zotBusy = {};
+const zotBtn = id => sync.mode === 'worker' && sync.health && sync.health.zotero ? (st.zot[id]
+  ? `<a class="btn" href="zotero://select/library/items/${esc(st.zot[id])}" aria-pressed="true" title="Open in the Zotero app">${g('check')}In Zotero</a>`
+  : `<button class="btn" type="button" data-act="zotero"${zotBusy[id] ? ' disabled' : ''}>${g('plus')}${zotBusy[id] ? 'Adding…' : 'Add to Zotero'}</button>`) : '';
+async function zotAdd(id){
+  const it = byId[id]; if (!it || zotBusy[id] || st.zot[id]) return;
+  if (!sync.token || sync.bad) { toast('Connect sync first'); openSync(); return; }
+  zotBusy[id] = true; refresh();
+  let j = null, ok = false;
+  try { const r = await fetch('/api/zotero', {method:'POST', headers:{'content-type':'application/json', authorization:'Bearer ' + sync.token},
+      body:JSON.stringify({id, title:it.title || it.h, url:it.url, source:it.source, authors:it.authors, date:it.date, type:it.type})});
+    j = await r.json().catch(() => null); ok = r.ok && j && j.key; } catch (e) {}
+  delete zotBusy[id];
+  if (ok) { st.zot[id] = j.key; if (!j.existing) emit('zotero', id); save(); toast(j.existing ? 'Already in Zotero' : 'Added to Zotero. Use “Find Full Text” there for the PDF'); }
+  else toast('Zotero: ' + ((j && (j.detail || j.error)) || 'could not reach the worker'));
+  refresh();
 }
 const noteMark = id => noteOf(id) ? `<span class="nm" title="You wrote a note">${g('note')}</span>` : '';
 
@@ -1252,6 +1271,7 @@ function readerHTML(it){
         ${it.url ? `<a class="btn pri" href="${esc(it.url)}" target="_blank" rel="noopener" data-act="opened">${openVerb(it)} ${g('out')}</a>` : ''}
         <button class="btn" type="button" data-act="save" aria-pressed="${!!st.saved[id]}">${g('book')}${st.saved[id]?'Saved':'Save'}</button>
         <button class="btn" type="button" data-act="read" aria-pressed="${!!st.read[id]}">${g('check')}${st.read[id]?'Read':'Mark read'}</button>
+        ${zotBtn(id)}
       </div>
       ${it.slot && it.why ? `<div class="why"><b>${esc(it.slot.name)}.</b> ${esc(it.why)}</div>` : it.why ? `<div class="why"><b>Why it's here.</b> ${esc(it.why)}</div>` : ''}
       <dl class="facts">
@@ -1387,6 +1407,7 @@ document.addEventListener('click', e => {
   if (a === 'sess-step'){ sessStep(+t.dataset.d); return; }
   if (a === 'sess-x'){ pend = null; savePend(); renderSess(); return; }
   if (a === 'sess-add'){ sessManual(st.open, t.dataset.depth); return; }
+  if (a === 'zotero'){ zotAdd(st.open); return; }
   if (a === 'rate'){ rateSet(st.open, t.dataset.scale, +t.dataset.v); return; }
   if (a === 'close'){ closeReader(); return; }
   if (a === 'expand'){ setFull(!reader.classList.contains('full')); return; }

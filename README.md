@@ -100,6 +100,13 @@ many light and deep skims you logged, the hours, and the papers/field split, nex
 `reading: {hours: 6}` in `me/profile.yaml`. Once items are four weeks old it also shows what share went on to a
 skim, a deep skim, and a repeat deep skim.
 
+**Add to Zotero.** With the Worker, each item's pane gets an *Add to Zotero* button once the worker has a
+Zotero key: make one with write access at zotero.org/settings/keys, then run
+`npx wrangler secret put ZOTERO_API_KEY` and deploy. The button files the item in your library (title, authors,
+date, link, a DOI for arXiv, NBER and doi.org links, and the tag `single-reader`) and then becomes *In Zotero*,
+which opens it in the Zotero app. No PDF is attached: in Zotero, right-click the item → *Find Full Text*. Set
+the variable `ZOTERO_COLLECTION` to a collection key to file new items there. Adding counts as a like.
+
 ## Save links from anywhere
 
 Saw something worth reading somewhere else? Send it to **Backlog → Saved**. It needs the Cloudflare Worker
