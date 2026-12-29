@@ -93,6 +93,13 @@ reorder and tip the liked and skipped examples, and a rating by itself never cre
 only collect, raise it towards 1 when you want ratings to count like "More like this" and "Not for me", and
 change the scales with `ratings: {scales: [{id, label}, …]}`.
 
+**Reading log.** "Read original" starts a timer. When you come back to the tab, a bar shows the minutes and
+asks whether it was a *light skim* or a *deep skim* (adjust the minutes, or dismiss it); the pane's Reading log
+buttons add a sitting by hand. Tune → Reading then shows, week by week, how many abstracts you opened and how
+many light and deep skims you logged, the hours, and the papers/field split, next to targets derived from
+`reading: {hours: 6}` in `me/profile.yaml`. Once items are four weeks old it also shows what share went on to a
+skim, a deep skim, and a repeat deep skim.
+
 ## Save links from anywhere
 
 Saw something worth reading somewhere else? Send it to **Backlog → Saved**. It needs the Cloudflare Worker

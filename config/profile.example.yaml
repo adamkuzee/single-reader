@@ -80,6 +80,8 @@ tuning:                          # optional "Tune it" answers (best-worst sets);
   # scores: [{id, title, source, section, type, u, se, n}]    # utility and standard error per item
   # consistency: {repeats: 2, agree: 1.5, rate: 0.75}         # how often repeated sets got the same answer
 
+reading: {hours: 6}              # weekly reading budget; Tune → Reading compares your logged abstracts and skims against it
+
 ratings:                         # the 1-10 scales in the reader's item pane; every rating is kept in me/ratings.jsonl
   weight: 0.25                   # how much the first scale moves ranking for now: 0 = collect only, 1 = a 10 counts like "More like this"
   scales:                        # one to three; the first is the overall one

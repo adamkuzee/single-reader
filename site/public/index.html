@@ -284,6 +284,20 @@ html[data-mode=ph] .tcols{grid-template-columns:1fr}
 
 .toast{position:fixed;left:50%;bottom:20px;z-index:70;transform:translate(-50%,160%);background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 16px;display:flex;gap:10px;align-items:center;font-size:15px;transition:transform .2s;max-width:calc(100vw - 32px)}
 .toast.show{transform:translate(-50%,0)}
+.sess{position:fixed;left:50%;bottom:20px;z-index:69;transform:translate(-50%,200%);background:var(--bg);border:1.5px solid var(--ink);border-radius:16px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px;transition:transform .2s;width:max-content;max-width:calc(100vw - 24px);box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.sess.show{transform:translate(-50%,0)}
+.sess .sm{flex:1 1 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink2)}
+.sess .sm b{color:var(--ink);font-variant-numeric:tabular-nums}
+.sess .btn{min-height:40px;padding:0 12px}
+.sess .stp{min-width:40px;padding:0;font-size:18px}
+.rlog{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 4px}
+.rlog .btn{min-height:36px;font-size:14px;padding:0 12px}
+.rlog span{font-size:14px;color:var(--ink2)}
+.rdt{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;margin:8px 0}
+.rdt th,.rdt td{text-align:right;padding:5px 8px;border-bottom:1px solid var(--line)}
+.rdt th:first-child,.rdt td:first-child{text-align:left}
+.rdt th{color:var(--ink2);font-weight:600}
+.rdt tr.tg td{font-weight:650;border-bottom:1.5px solid var(--ink2)}
 .toast button{border:0;background:none;color:inherit;font-weight:600;min-height:40px;padding:0 12px;border-radius:10px;text-decoration:underline}
 .sample{font-size:13px;color:var(--ink2)}
 
@@ -432,6 +446,7 @@ html[data-mode=ph] .clip{grid-template-columns:1fr}
 <div class="scrim" id="scrim"></div>
 <aside class="reader" id="reader" aria-label="Reader"></aside>
 <div class="peek" id="peek" role="dialog" aria-modal="true" aria-label="Peek"></div>
+<div class="sess" id="sess" role="status"></div>
 <div class="toast" id="toast" role="status"><span id="toast-m"></span><button id="toast-u" type="button">Undo</button></div>
 <script>
 {
@@ -544,7 +559,7 @@ const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) &
 const KEY = 'daily-reads:state:v1', EKEY = 'daily-reads:events:v1', TKEY = 'daily-reads:token';
 const BK = 'backlog';
 let D, SECS = [], SC = {}, TOP = {}, items = [], classics = [], picks = [], byId = {}, REF = Date.now();
-let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
+let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, sess:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) st = {...st, ...s}; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 /* notes: {id: {text, updated (ISO), synced, title, headline, url, source, section}}; older versions kept a plain string */
@@ -591,8 +606,9 @@ async function detectWorker(){
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { Object.keys(noteT).forEach(id => commitNote(id, true)); flush(true); }
-  else { pullNotes(); pullLinks(); }
+  else { pullNotes(); pullLinks(); sessBack(); }
 });
+addEventListener('focus', () => sessBack());
 
 /* ---------- notes: saved here, on the worker (/api/notes) when there is one, and sent as `note` events ---------- */
 const noteT = {}, noteSt = {};
@@ -685,6 +701,55 @@ function rateSet(id, scale, v){
   emit('rate', id, null, {scores:r}); save();
   const el = st.open === id && reader.querySelector('#rate');
   if (el) { el.innerHTML = rateHTML(id); const b = el.querySelector(`[data-scale="${CSS.escape(scale)}"][data-v="${v}"]`); if (b) b.focus({preventScroll:true}); }
+}
+
+/* ---------- reading sessions: light or deep skims of the original, with minutes, sent as `session` events ----------
+   "Read original" starts a timer; coming back to this tab stops it and asks which it was. The Log buttons in the pane do the same by hand. */
+const PKEY = 'daily-reads:session:v1', SESS_DEF = {light:8, deep:40};
+let pend = null; try { pend = JSON.parse(localStorage.getItem(PKEY) || 'null'); } catch (e) {}
+const savePend = () => { try { pend ? localStorage.setItem(PKEY, JSON.stringify(pend)) : localStorage.removeItem(PKEY); } catch (e) {} };
+function sessStart(id){ pend = {id, t0:Date.now()}; savePend(); renderSess(); }
+function sessBack(){
+  if (!pend || pend.min || !pend.t0) return;
+  const m = (Date.now() - pend.t0) / 60000;
+  if (m < 0.75) return;                                   // a glance: keep timing
+  if (m > 360) pend = null; else pend.min = Math.round(m);   // a tab left open overnight is not a sitting
+  savePend(); renderSess();
+}
+function sessManual(id, depth){ pend = {id, min:SESS_DEF[depth], depth, manual:true}; savePend(); renderSess(); }
+function renderSess(){
+  const el = $('sess'); if (!el) return;
+  if (!pend || !pend.min) { el.classList.remove('show'); return; }
+  const it = byId[pend.id] || {}, b = d => `<button class="btn${pend.depth === d ? ' pri' : ''}" type="button" data-act="sess-log" data-depth="${d}">${d === 'light' ? 'Light skim' : 'Deep skim'}</button>`;
+  el.innerHTML = `<span class="sm"><b>${pend.min} min</b> · ${esc(it.h || it.title || 'that item')}</span>
+    <button class="btn stp" type="button" data-act="sess-step" data-d="-1" aria-label="Fewer minutes">−</button><button class="btn stp" type="button" data-act="sess-step" data-d="1" aria-label="More minutes">+</button>
+    ${b('light')}${b('deep')}<button class="btn stp" type="button" data-act="sess-x" aria-label="Don't log this">${g('x')}</button>`;
+  el.classList.add('show');
+}
+function sessStep(d){ if (!pend) return; const s = pend.min + d > 20 || (pend.min >= 20 && d > 0) ? 5 : 1; pend.min = Math.max(1, Math.min(600, pend.min + d * s)); savePend(); renderSess(); }
+function sessLog(depth){
+  if (!pend || !pend.min) return;
+  const id = pend.id, rec = {ts:new Date().toISOString(), depth, min:pend.min};
+  const e = emit('session', id, null, {depth, minutes:pend.min}); rec.eid = e.eid;
+  (st.sess[id] = st.sess[id] || []).push(rec); pend = null; savePend(); save(); renderSess(); refresh();
+  toast(`Logged: ${depth} skim, ${rec.min} min`, () => {
+    st.sess[id] = (st.sess[id] || []).filter(x => x.eid !== rec.eid); if (!st.sess[id].length) delete st.sess[id];
+    const i = events.findIndex(x => x.eid === rec.eid); if (i >= 0) { events.splice(i, 1); saveEvents(); updateSyncBadge(); } else emit('session', id, null, {undo:rec.eid});
+    save(); refresh(); });
+}
+function sessLine(id){ const a = st.sess[id] || []; if (!a.length) return '';
+  const n = d => a.filter(x => x.depth === d).length, p = [n('light') && `${n('light')} light`, n('deep') && `${n('deep')} deep`].filter(Boolean);
+  return `${p.join(' · ')} · ${a.reduce((s, x) => s + x.min, 0)} min`; }
+function readingPanel(){
+  const R = D.reading; if (!R || !Array.isArray(R.weeks)) return '';
+  const T = R.targets || {}, W = R.weeks.slice(-4).reverse(), G = R.went_on || {}, pct = (a, b) => b ? Math.round(100 * a / b) + '%' : '–';
+  const wk = w => new Date(w + 'T12:00:00').toLocaleDateString('en', {day:'numeric', month:'short'});
+  return `<section class="syncp"><h2>${g('book')}Reading</h2>
+    <p class="sub">Abstracts are items you opened here. Skims are what you logged after “Read original”. Updated by each daily run.</p>
+    <table class="rdt"><tr><th>Week of</th><th>Abstracts</th><th>Light</th><th>Deep</th><th>Hours</th><th>Papers / field</th></tr>
+    <tr class="tg"><td>Target</td><td>${T.abstracts ?? ''}</td><td>${T.light ?? ''}</td><td>${T.deep ?? ''}</td><td>${T.hours ?? ''}</td><td></td></tr>
+    ${W.map(w => `<tr><td>${esc(wk(w.week))}</td><td>${w.abstracts}</td><td>${w.light}</td><td>${w.deep}</td><td>${(w.minutes / 60).toFixed(1)}</td><td>${pct(w.minutes_papers, w.minutes)} / ${pct(w.minutes_field, w.minutes)}</td></tr>`).join('')}</table>
+    <p class="sub">${G.n >= 10 ? `Of ${G.n} items opened at least ${G.min_age_days} days ago: ${pct(G.light, G.n)} skimmed, ${pct(G.deep, G.light)} of those skimmed deeply, ${pct(G.again, G.deep)} of those more than once${G.reference ? ` (${G.reference} with three or more deep skims)` : ''}.` : `Shares that go on to a skim show here once ${10} items are ${G.min_age_days || 28} days old.`}${T.slack_minutes ? ` The target leaves about ${T.slack_minutes} min a week unplanned, for following references.` : ''}</p></section>`;
 }
 const noteMark = id => noteOf(id) ? `<span class="nm" title="You wrote a note">${g('note')}</span>` : '';
 
@@ -1087,6 +1152,7 @@ function tune(){
         <button class="btn pri" type="button" data-act="apply">Apply</button><button class="btn" type="button" data-act="drop">Dismiss</button></div>
       <p class="note">Applying sends this to the next daily run. Nothing on this page changes until then.</p></div>` : ''}
   </form>
+  ${readingPanel()}
   ${syncPanel()}
   ${clipPanel()}
   <div class="tcols"><div>
@@ -1202,6 +1268,8 @@ function readerHTML(it){
         <button class="btn" type="button" data-act="more" aria-pressed="${!!st.more[id]}">${g('plus')}More like this</button>
         <button class="btn" type="button" data-act="skip" aria-pressed="${!!st.skip[id]}">${g('no')}Not for me</button>
       </div>
+      <div class="lbl">Reading log${sessLine(id) ? ` <small>· ${sessLine(id)}</small>` : ''}</div>
+      <div class="rlog"><button class="btn" type="button" data-act="sess-add" data-depth="light">${g('plus')}Light skim</button><button class="btn" type="button" data-act="sess-add" data-depth="deep">${g('plus')}Deep skim</button><span>“${openVerb(it)}” times it for you</span></div>
       <div class="lbl">Rate <small>· 1 to 10, any or none</small></div>
       <div class="rate" id="rate">${rateHTML(id)}</div>
       <label class="lbl" for="note" style="display:block">Note</label>
@@ -1267,7 +1335,7 @@ function act(a, id){
   const it = byId[id];
   if (a === 'save'){ toast(toggle('saved', id) ? 'Saved to Backlog' : 'Removed from saved'); }
   else if (a === 'read'){ if (toggle('read', id) && st.skip[id]) { st.skip[id] = false; retract('skip', id); } }
-  else if (a === 'opened'){ emit('open', id, 'original'); if (!st.read[id]) { toggle('read', id); toast('Marked read', () => { toggle('read', id); save(); refresh(); }); } }
+  else if (a === 'opened'){ emit('open', id, 'original'); sessStart(id); if (!st.read[id]) { toggle('read', id); toast('Marked read', () => { toggle('read', id); save(); refresh(); }); } }
   else if (a === 'skip'){ if (toggle('skip', id)) toast('Noted: fewer like this', () => { toggle('skip', id); save(); refresh(); }); }
   else if (a === 'more'){ if (toggle('more', id)) toast('Noted: more like this' + (it && it.topic ? ' (' + topicLabel(it.topic) + ')' : '')); }
   save(); refresh();
@@ -1315,6 +1383,10 @@ document.addEventListener('click', e => {
   if (a === 'flush'){ flush(); return; }
   if (a === 'forget'){ sync.token = ''; try { localStorage.removeItem(TKEY); } catch (x) {} updateSyncBadge(); refreshSync(); return; }
   if (a === 'list'){ return; }
+  if (a === 'sess-log'){ sessLog(t.dataset.depth); return; }
+  if (a === 'sess-step'){ sessStep(+t.dataset.d); return; }
+  if (a === 'sess-x'){ pend = null; savePend(); renderSess(); return; }
+  if (a === 'sess-add'){ sessManual(st.open, t.dataset.depth); return; }
   if (a === 'rate'){ rateSet(st.open, t.dataset.scale, +t.dataset.v); return; }
   if (a === 'close'){ closeReader(); return; }
   if (a === 'expand'){ setFull(!reader.classList.contains('full')); return; }
@@ -1425,6 +1497,8 @@ async function boot(){
   if (st.open && !byId[st.open]) st.open = null;
   render();
   if (st.open && wide()) openReader(st.open, true);
+  if (pend && !byId[pend.id]) { pend = null; savePend(); }
+  sessBack(); renderSess();
   detectWorker();
   /* demo hooks for screenshots: #reader, #peek, #sheet, #sheetfull, #peeksheet, #tune, #sync, #<section id>, #backlog */
   const h = location.hash.slice(1);
