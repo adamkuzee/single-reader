@@ -51,10 +51,19 @@ def profile_text(prof: dict, short=False) -> str:
         lines.append("Follows: " + ", ".join(p.get("name", "") for p in prof["people"][:30] if isinstance(p, dict)))
     ex = read_json(Ctx.cache("examples.json"), {}) or {}
     if ex.get("liked") and not short:
-        lines.append("Recently liked:\n" + "\n".join(f"- {x['title']}" for x in ex["liked"][:8]))
+        lines.append("Recently liked (weigh the stated reason and ratings over surface similarity):\n"
+                     + "\n".join(example_line(x, "liked for") for x in sorted(ex["liked"], key=lambda x: not x.get("why"))[:8]))
     if ex.get("skipped") and not short:
-        lines.append("Recently skipped:\n" + "\n".join(f"- {x['title']}" for x in ex["skipped"][:6]))
+        lines.append("Recently skipped:\n"
+                     + "\n".join(example_line(x, "put off by") for x in sorted(ex["skipped"], key=lambda x: not x.get("why"))[:6]))
     return "\n".join(lines)
+
+
+def example_line(x: dict, verb: str) -> str:
+    bits = [f"{verb} {x['why']}"] if x.get("why") else []
+    if x.get("rated"):
+        bits.append(f"rated {x['rated']}")
+    return f"- {x['title']}" + (f" ({'; '.join(bits)})" if bits else "")
 
 
 def text_of(it):

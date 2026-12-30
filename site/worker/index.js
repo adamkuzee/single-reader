@@ -23,7 +23,7 @@
 // instead (table created on first use); the profile, notes (one key each) and saved links (one "links" key) always live in KV.
 // Everything that isn't /api/* is answered by the static assets and never reaches this code.
 
-const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note', 'rate', 'session', 'zotero']);
+const ACTIONS = new Set(['open', 'read', 'save', 'skip', 'more', 'peek', 'steer', 'note', 'rate', 'session', 'zotero', 'why']);
 const MAX_NOTE = 20000;
 const MAX_LINKS = 2000;
 const MAX_BODY = 256 * 1024;
@@ -352,6 +352,7 @@ function clean(e, received_at) {
       if (/^[a-z0-9_]{1,24}$/.test(k) && n >= 1 && n <= 10) out.scores[k] = n;
     }
   }
+  if (e.action === 'why') out.reasons = (Array.isArray(e.reasons) ? e.reasons : []).filter(k => /^[a-z_]{1,16}$/.test(k)).slice(0, 6);   // what about it; free text is in note
   if (e.action === 'session') {   // one sitting with the original: depth light|deep and minutes; `undo` names the eid it takes back
     if (e.undo) out.undo = str(e.undo, 40);
     else {

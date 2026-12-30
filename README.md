@@ -93,6 +93,11 @@ reorder and tip the liked and skipped examples, and a rating by itself never cre
 only collect, raise it towards 1 when you want ratings to count like "More like this" and "Not for me", and
 change the scales with `ratings: {scales: [{id, label}, …]}`.
 
+**Why you liked it.** After "More like this" or "Not for me", the pane asks what about it: tap any of
+Topic, Method or data, Author, Source, The writing, and add a line in your own words. The daily picker is shown
+that reason next to the item, along with your 1-10 ratings of it, so it looks for the thing you named and not
+just similar-sounding titles.
+
 **Reading log.** "Read original" starts a timer. When you come back to the tab, a bar shows the minutes and
 asks whether it was a *light skim* or a *deep skim* (adjust the minutes, or dismiss it); the pane's Reading log
 buttons add a sitting by hand. Tune → Reading then shows, week by week, how many abstracts you opened and how

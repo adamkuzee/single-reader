@@ -7,6 +7,8 @@
 - a reader note on an item (`note` events, plus me/notes.jsonl from `pipeline sync`) is a strong
   positive signal: writing about something means it was worth your time. Deleted notes don't count.
 - a link you saved from anywhere (me/links.jsonl, from `pipeline sync`) counts the same way, while it is saved.
+- `why` events (what about it, after "More like this" or "Not for me") and the item's ratings are attached to
+  its example and shown to the triage model, so it matches on your reason and how strongly you felt.
 - ratings (`rate` events: one to three 1-10 scales per item) are kept in full in me/ratings.jsonl as
   preference data. For now they only nudge the examples: the first scale moves an item's score by at most
   ratings.weight * 3 either way (0.75 at the default weight, less than one "read"), so a rating alone never
@@ -28,6 +30,8 @@ LIKE = {"save": 2, "more": 3, "read": 1, "zotero": 3}
 NOTE = 4          # added once per item with a current note
 LINK = 4          # added once per saved link
 SKIP = {"skip": 1}
+WHY = {"topic": "the topic", "method": "the method or data", "author": "the author", "source": "the source",
+       "writing": "the writing"}
 RATE_WEIGHT = 0.25   # default for profile ratings.weight; 1.0 would make a 10 count like "more" and a 1 like "skip"
 RATE_SCALES = [{"id": "overall", "label": "Worth my time"},
                {"id": "fit", "label": "On my interests"},
@@ -119,6 +123,20 @@ def store_ratings(ratings: dict[str, dict], details: dict[str, dict] | None = No
     return rows
 
 
+def current_whys(events: list[dict]) -> dict[str, str]:
+    """Latest `why` event per item, as one phrase: 'the method or data, the author: uses job-posting data'."""
+    out: dict[str, str] = {}
+    for e in sorted((e for e in events if e.get("action") == "why" and e.get("item_id")), key=lambda e: str(e.get("ts") or "")):
+        tags = [WHY[k] for k in e.get("reasons") or [] if k in WHY]
+        text = " ".join(str(e.get("note") or "").split())[:300]
+        s = ", ".join(tags) + (": " if tags and text else "") + text
+        if s:
+            out[e["item_id"]] = s
+        else:
+            out.pop(e["item_id"], None)
+    return out
+
+
 def tuning_examples(tuning) -> tuple[list[dict], list[dict]]:
     """profile.tuning from onboarding's "Tune it": {method: best_worst, scores: [{id, title, u, se, n}], none_u}.
     Items above the "none of these" anchor (or the top 5) are liked; the bottom 3 below it are skipped."""
@@ -198,6 +216,14 @@ def fold(paste: str | None = None):
     have = {x["id"] for x in liked + skipped}
     liked += [x for x in tl if x["id"] not in have][:max(0, 40 - len(liked))]
     skipped += [x for x in ts if x["id"] not in have][:max(0, 40 - len(skipped))]
+    # what you said about an example, and how you rated it, go with it to the triage model
+    whys, labels = current_whys(events), {s["id"]: s["label"] for s in rating_scales(prof)}
+    for x in liked + skipped:
+        if x["id"] in whys:
+            x["why"] = whys[x["id"]]
+        r = ratings.get(x["id"])
+        if r and w:
+            x["rated"] = ", ".join(f"{labels[k]} {v}/10" for k, v in r["scores"].items() if k in labels)
     write_json(Ctx.cache("examples.json"), {"liked": liked, "skipped": skipped})
 
     changed = False

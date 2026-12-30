@@ -290,6 +290,8 @@ html[data-mode=ph] .tcols{grid-template-columns:1fr}
 .sess .sm b{color:var(--ink);font-variant-numeric:tabular-nums}
 .sess .btn{min-height:40px;padding:0 12px}
 .sess .stp{min-width:40px;padding:0;font-size:18px}
+.whyb{margin:-8px 0 4px}
+.whyb input{width:100%;min-height:40px;border:1.5px solid var(--line);border-radius:12px;padding:0 12px;font-size:16px;background:var(--bg);margin-top:8px}
 .rlog{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 4px}
 .rlog .btn{min-height:36px;font-size:14px;padding:0 12px}
 .rlog span{font-size:14px;color:var(--ink2)}
@@ -559,7 +561,7 @@ const safeImg = u => !u ? '' : /^https:\/\//i.test(u) || (/^[\w./-]+$/.test(u) &
 const KEY = 'daily-reads:state:v1', EKEY = 'daily-reads:events:v1', TKEY = 'daily-reads:token';
 const BK = 'backlog';
 let D, SECS = [], SC = {}, TOP = {}, items = [], classics = [], picks = [], byId = {}, REF = Date.now();
-let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, sess:{}, zot:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
+let st = {view:'main', filt:{}, read:{}, saved:{}, savedAt:{}, lhide:{}, skip:{}, more:{}, rate:{}, sess:{}, zot:{}, why:{}, notes:{}, log:[], ldone:{}, open:null, closed:{}, all:{}, grp:{}, tab:'today', hideBanner:''};
 try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s) st = {...st, ...s}; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
 /* notes: {id: {text, updated (ISO), synced, title, headline, url, source, section}}; older versions kept a plain string */
@@ -770,6 +772,27 @@ async function zotAdd(id){
   else toast('Zotero: ' + ((j && (j.detail || j.error)) || 'could not reach the worker'));
   refresh();
 }
+
+/* ---------- why: after "More like this" or "Not for me", what about it (chips and a line of text), sent as `why` events ---------- */
+const WHY = [['topic', 'Topic'], ['method', 'Method or data'], ['author', 'Author'], ['source', 'Source'], ['writing', 'The writing']];
+let whyT = null;
+function whyHTML(id){
+  if (!st.more[id] && !st.skip[id]) return '';
+  const w = st.why[id] || {}, more = !!st.more[id];
+  return `<div class="whyb"><div class="lbl">${more ? 'What about it?' : 'What put you off?'} <small>· optional; the picker reads this</small></div>
+    <div class="rlog">${WHY.map(([k, l]) => `<button class="btn" type="button" data-act="why" data-k="${k}" aria-pressed="${(w.tags || []).includes(k)}">${l}</button>`).join('')}</div>
+    <input id="why-t" type="text" maxlength="300" aria-label="In your words" placeholder="${more ? 'e.g. uses job-posting data to measure adoption' : 'e.g. forecasting exercise, no identification'}" value="${esc(w.text || '')}"></div>`;
+}
+/* Each event carries the item's whole current answer, so only the newest unsent one per item is kept. */
+function whySet(id, tags, text){
+  clearTimeout(whyT); text = String(text || '').trim().slice(0, 300);
+  const old = st.why[id] || {}; if (String(old.tags || []) === String(tags) && (old.text || '') === text) return;
+  if (tags.length || text) st.why[id] = {tags, text}; else delete st.why[id];
+  events = events.filter(e => !(e.action === 'why' && e.item_id === id));
+  emit('why', id, text || null, {reasons:tags}); save();
+}
+function whyToggle(id, k){ const el = reader.querySelector('#why-t'), w = st.why[id] || {}, tags = (w.tags || []).includes(k) ? w.tags.filter(x => x !== k) : [...(w.tags || []), k];
+  whySet(id, tags, el ? el.value : w.text); refresh(); }
 const noteMark = id => noteOf(id) ? `<span class="nm" title="You wrote a note">${g('note')}</span>` : '';
 
 /* ---------- saved links: /api/links on the worker, merged with the daily run's enriched copies (data.json backlog.links) ---------- */
@@ -1288,6 +1311,7 @@ function readerHTML(it){
         <button class="btn" type="button" data-act="more" aria-pressed="${!!st.more[id]}">${g('plus')}More like this</button>
         <button class="btn" type="button" data-act="skip" aria-pressed="${!!st.skip[id]}">${g('no')}Not for me</button>
       </div>
+      ${whyHTML(id)}
       <div class="lbl">Reading log${sessLine(id) ? ` <small>· ${sessLine(id)}</small>` : ''}</div>
       <div class="rlog"><button class="btn" type="button" data-act="sess-add" data-depth="light">${g('plus')}Light skim</button><button class="btn" type="button" data-act="sess-add" data-depth="deep">${g('plus')}Deep skim</button><span>“${openVerb(it)}” times it for you</span></div>
       <div class="lbl">Rate <small>· 1 to 10, any or none</small></div>
@@ -1312,6 +1336,7 @@ function openReader(id, keep){
   document.querySelectorAll('.card.is-open').forEach(c => c.classList.remove('is-open'));
   const c = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   if (c) { c.classList.add('is-open'); if (wide()) requestAnimationFrame(() => c.scrollIntoView({block:'nearest', inline:'nearest', behavior:'smooth'})); }
+  const wt = reader.querySelector('#why-t'); if (wt) { const go = () => whySet(id, (st.why[id] || {}).tags || [], wt.value); wt.addEventListener('input', () => { clearTimeout(whyT); whyT = setTimeout(go, 1200); }); wt.addEventListener('blur', go); }
   const n = reader.querySelector('#note'); if (n) { n.addEventListener('input', () => noteInput(id, n.value)); n.addEventListener('blur', () => { if (noteT[id]) commitNote(id); }); }
   if (!keep) { const f = reader.querySelector('[data-act=close]'); f && f.focus({preventScroll:true}); }
   bindDrag();
@@ -1408,6 +1433,7 @@ document.addEventListener('click', e => {
   if (a === 'sess-x'){ pend = null; savePend(); renderSess(); return; }
   if (a === 'sess-add'){ sessManual(st.open, t.dataset.depth); return; }
   if (a === 'zotero'){ zotAdd(st.open); return; }
+  if (a === 'why'){ whyToggle(st.open, t.dataset.k); return; }
   if (a === 'rate'){ rateSet(st.open, t.dataset.scale, +t.dataset.v); return; }
   if (a === 'close'){ closeReader(); return; }
   if (a === 'expand'){ setFull(!reader.classList.contains('full')); return; }

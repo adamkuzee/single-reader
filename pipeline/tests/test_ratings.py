@@ -92,3 +92,25 @@ def test_weight_zero_and_full(me):
     F.fold()
     ex = read_json(me / "cache" / "examples.json")
     assert [x["id"] for x in ex["liked"]] == ["a"] and [x["id"] for x in ex["skipped"]] == ["b"]
+
+
+def test_why_and_ratings_reach_the_triage_prompt(me):
+    from pipeline import triage as T
+    from pipeline.config import load_profile
+    setup(me, [ev("more", "a", "2026-12-21T10:00:00Z"), ev("read", "b", "2026-12-21T10:00:00Z"),
+               ev("why", "a", "2026-12-21T10:01:00Z", reasons=["topic"]),
+               ev("why", "a", "2026-12-21T10:02:00Z", reasons=["method", "author", "bogus"], note="uses  job-posting data"),
+               ev("why", "b", "2026-12-21T10:02:00Z", reasons=["topic"]), ev("why", "b", "2026-12-21T10:03:00Z", reasons=[]),
+               ev("why", "c", "2026-12-21T10:02:00Z", reasons=["topic"]),          # no like: not an example
+               ev("rate", "a", "2026-12-21T11:00:00Z", scores={"overall": 9, "fit": 6}),
+               ev("skip", "d", "2026-12-21T10:00:00Z"), ev("why", "d", "2026-12-21T10:01:00Z", note="pure forecasting")])
+    F.fold()
+    ex = read_json(me / "cache" / "examples.json")
+    a = next(x for x in ex["liked"] if x["id"] == "a")
+    assert a["why"] == "the method or data, the author: uses job-posting data"
+    assert a["rated"] == "Worth my time 9/10, On my interests 6/10"
+    assert "why" not in next(x for x in ex["liked"] if x["id"] == "b") and all(x["id"] != "c" for x in ex["liked"])
+    assert T.example_line(a, "liked for") == ("- Title a (liked for the method or data, the author: uses job-posting data; "
+                                              "rated Worth my time 9/10, On my interests 6/10)")
+    assert T.example_line(ex["skipped"][0], "put off by") == "- Title d (put off by pure forecasting)"
+    assert T.example_line({"title": "Plain"}, "liked for") == "- Plain"
